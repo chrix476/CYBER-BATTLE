@@ -30,6 +30,7 @@ export function RegisterPage() {
       email: email.trim(),
       password,
       options: {
+        emailRedirectTo: `${window.location.origin}/profile`,
         data: {
           username: username.trim(),
           full_name: fullName.trim(),
