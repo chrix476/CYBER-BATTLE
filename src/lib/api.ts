@@ -1,0 +1,456 @@
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { sanitizeFileName } from '@/lib/validators';
+import type {
+  AdminDashboardStats,
+  AdminPlayerRow,
+  AppRole,
+  Category,
+  Challenge,
+  ChallengeAuthor,
+  ChallengeFile,
+  ChallengeHint,
+  Competition,
+  FlagStatusRow,
+  FlagSubmitResult,
+  LeaderboardEntry,
+  PublicStats,
+  SolveRecord,
+  SubmissionRecord,
+} from '@/types/database';
+
+const DEFAULT_PUBLIC_STATS: PublicStats = {
+  competition_name: 'IPNET Cyber Battle 1',
+  flag_format: 'IPNET{...}',
+  target_challenges: 23,
+  target_categories: 4,
+  published_challenges: 0,
+  categories_count: 0,
+  registered_players: 0,
+  total_solves: 0,
+};
+
+// ----------------------------------------------------------------------------
+// PUBLIC QUERIES
+// ----------------------------------------------------------------------------
+export async function fetchPublicStats(): Promise<PublicStats> {
+  if (!isSupabaseConfigured) return DEFAULT_PUBLIC_STATS;
+  const { data, error } = await supabase.rpc('get_public_stats');
+  if (error || !data) return DEFAULT_PUBLIC_STATS;
+  return data as PublicStats;
+}
+
+export async function fetchCategories(): Promise<Category[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('categories')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('name', { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as Category[];
+}
+
+export async function fetchAuthors(): Promise<ChallengeAuthor[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('challenge_authors')
+    .select('*')
+    .order('name', { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as ChallengeAuthor[];
+}
+
+export async function fetchCompetitions(): Promise<Competition[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('competitions')
+    .select('*')
+    .order('is_active', { ascending: false })
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as Competition[];
+}
+
+export async function fetchChallenges(options?: {
+  userId?: string;
+  includeUnpublished?: boolean;
+}): Promise<Challenge[]> {
+  if (!isSupabaseConfigured) return [];
+
+  let query = supabase
+    .from('challenges')
+    .select(
+      `
+      *,
+      category:categories(id, name, slug, color, icon),
+      author:challenge_authors(id, name, handle),
+      competition:competitions(id, name, slug, flag_format)
+    `
+    )
+    .order('points', { ascending: true })
+    .order('title', { ascending: true });
+
+  if (!options?.includeUnpublished) {
+    query = query.eq('status', 'published');
+  }
+
+  const [{ data: challengesData, error }, { data: solveCounts }, userSolvesRes] =
+    await Promise.all([
+      query,
+      supabase.rpc('get_challenge_solve_counts'),
+      options?.userId
+        ? supabase.from('solves').select('challenge_id').eq('user_id', options.userId)
+        : Promise.resolve({ data: [] as Array<{ challenge_id: string }> }),
+    ]);
+
+  if (error) throw error;
+
+  const countsMap = new Map<string, number>();
+  for (const row of (solveCounts ?? []) as Array<{ challenge_id: string; solves_count: number }>) {
+    countsMap.set(row.challenge_id, Number(row.solves_count));
+  }
+
+  const solvedSet = new Set((userSolvesRes.data ?? []).map((s) => s.challenge_id));
+
+  return ((challengesData ?? []) as Challenge[]).map((ch) => ({
+    ...ch,
+    solves_count: countsMap.get(ch.id) ?? 0,
+    is_solved: solvedSet.has(ch.id),
+  }));
+}
+
+export async function fetchChallengeById(
+  id: string,
+  userId?: string
+): Promise<Challenge | null> {
+  if (!isSupabaseConfigured) return null;
+
+  const { data, error } = await supabase
+    .from('challenges')
+    .select(
+      `
+      *,
+      category:categories(id, name, slug, color, icon),
+      author:challenge_authors(id, name, handle),
+      competition:competitions(id, name, slug, flag_format),
+      files:challenge_files(*),
+      hints:challenge_hints(*)
+    `
+    )
+    .eq('id', id)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data) return null;
+
+  const [{ data: solveCounts }, userSolveRes] = await Promise.all([
+    supabase.rpc('get_challenge_solve_counts'),
+    userId
+      ? supabase
+          .from('solves')
+          .select('id')
+          .eq('user_id', userId)
+          .eq('challenge_id', id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+
+  const countRow = ((solveCounts ?? []) as Array<{ challenge_id: string; solves_count: number }>).find(
+    (r) => r.challenge_id === id
+  );
+
+  const challenge = data as Challenge;
+  return {
+    ...challenge,
+    hints: [...(challenge.hints ?? [])].sort((a, b) => a.sort_order - b.sort_order),
+    solves_count: countRow ? Number(countRow.solves_count) : 0,
+    is_solved: Boolean(userSolveRes.data),
+  };
+}
+
+export async function fetchLeaderboard(competitionId?: string): Promise<LeaderboardEntry[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase.rpc('get_leaderboard', {
+    p_competition_id: competitionId ?? null,
+  });
+  if (error) throw error;
+  return ((data ?? []) as LeaderboardEntry[]).map((row) => ({
+    ...row,
+    rank: Number(row.rank),
+    total_points: Number(row.total_points),
+    solves_count: Number(row.solves_count),
+  }));
+}
+
+export async function fetchUserSolves(userId: string): Promise<SolveRecord[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('solves')
+    .select(
+      `
+      *,
+      challenge:challenges(id, title, difficulty, category:categories(name, color))
+    `
+    )
+    .eq('user_id', userId)
+    .order('solved_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as SolveRecord[];
+}
+
+// ----------------------------------------------------------------------------
+// FLAG SUBMISSION (Server-side Edge Function -> Atomic SQL RPC fallback)
+// ----------------------------------------------------------------------------
+export async function submitFlag(challengeId: string, flag: string): Promise<FlagSubmitResult> {
+  if (!isSupabaseConfigured) {
+    return {
+      status: 'error',
+      points: 0,
+      message: 'Supabase backend is not configured yet. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.',
+    };
+  }
+
+  // Prefer the dedicated Edge Function when deployed
+  try {
+    const { data, error } = await supabase.functions.invoke<FlagSubmitResult>('submit-flag', {
+      body: { challenge_id: challengeId, flag },
+    });
+    if (!error && data?.status) {
+      return data;
+    }
+  } catch {
+    // Edge Function may not be deployed yet — fall through to authenticated atomic SQL RPC
+  }
+
+  const { data, error } = await supabase.rpc('submit_flag', {
+    p_challenge_id: challengeId,
+    p_flag: flag,
+  });
+
+  if (error) {
+    return {
+      status: 'error',
+      points: 0,
+      message: error.message || 'Unable to validate flag.',
+    };
+  }
+
+  return data as FlagSubmitResult;
+}
+
+// ----------------------------------------------------------------------------
+// FILE DOWNLOAD (Signed URL via Edge Function -> Storage RLS signed URL fallback)
+// ----------------------------------------------------------------------------
+export async function getChallengeFileDownloadUrl(file: ChallengeFile): Promise<string> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase Storage is not configured.');
+  }
+
+  // Try Edge Function first (enforces short-lived signed URLs via server)
+  try {
+    const { data, error } = await supabase.functions.invoke<{ url: string }>(
+      'download-challenge-file',
+      { body: { file_id: file.id } }
+    );
+    if (!error && data?.url) {
+      return data.url;
+    }
+  } catch {
+    // Fall back to direct RLS-guarded signed URL creation
+  }
+
+  const { data, error } = await supabase.storage
+    .from('challenge-files')
+    .createSignedUrl(file.storage_path, 60, { download: file.file_name });
+
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message || 'Unable to generate signed download link.');
+  }
+  return data.signedUrl;
+}
+
+// ----------------------------------------------------------------------------
+// PROFILE UPDATE & AVATAR UPLOAD
+// ----------------------------------------------------------------------------
+export async function updateOwnProfile(
+  userId: string,
+  payload: { username: string; full_name: string; avatar_url: string; biography: string }
+): Promise<void> {
+  const { error } = await supabase.from('profiles').update(payload).eq('id', userId);
+  if (error) throw error;
+}
+
+export async function uploadAvatar(userId: string, file: File): Promise<string> {
+  const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
+  const path = `${userId}/avatar-${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from('avatars').upload(path, file, {
+    upsert: true,
+    contentType: file.type,
+  });
+  if (error) throw error;
+  const { data } = supabase.storage.from('avatars').getPublicUrl(path);
+  return data.publicUrl;
+}
+
+// ----------------------------------------------------------------------------
+// ADMIN OPERATIONS (Protected by RLS + SECURITY DEFINER is_admin())
+// ----------------------------------------------------------------------------
+export async function fetchAdminStats(): Promise<AdminDashboardStats> {
+  const { data, error } = await supabase.rpc('admin_get_dashboard_stats');
+  if (error) throw error;
+  return data as AdminDashboardStats;
+}
+
+export async function fetchAdminFlagStatus(): Promise<Map<string, FlagStatusRow>> {
+  const { data, error } = await supabase.rpc('admin_get_flag_status');
+  if (error) throw error;
+  const map = new Map<string, FlagStatusRow>();
+  for (const row of (data ?? []) as FlagStatusRow[]) {
+    map.set(row.challenge_id, row);
+  }
+  return map;
+}
+
+export async function adminSetChallengeFlag(
+  challengeId: string,
+  flag: string,
+  caseSensitive: boolean
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_set_challenge_flag', {
+    p_challenge_id: challengeId,
+    p_flag: flag,
+    p_case_sensitive: caseSensitive,
+  });
+  if (error) throw error;
+}
+
+export async function fetchAdminPlayers(): Promise<AdminPlayerRow[]> {
+  const { data, error } = await supabase.rpc('admin_get_players');
+  if (error) throw error;
+  return ((data ?? []) as AdminPlayerRow[]).map((p) => ({
+    ...p,
+    total_points: Number(p.total_points),
+    solves_count: Number(p.solves_count),
+    submissions_count: Number(p.submissions_count),
+  }));
+}
+
+export async function fetchAdminSubmissions(limit = 100): Promise<SubmissionRecord[]> {
+  const { data, error } = await supabase
+    .from('submissions')
+    .select(
+      `
+      *,
+      challenge:challenges(id, title)
+    `
+    )
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+
+  const { data: profiles } = await supabase.from('profiles').select('id, username');
+  const nameMap = new Map((profiles ?? []).map((p) => [p.id, p.username]));
+
+  return ((data ?? []) as SubmissionRecord[]).map((sub) => ({
+    ...sub,
+    profile: { username: nameMap.get(sub.user_id) ?? 'unknown' },
+  }));
+}
+
+export async function adminSetUserRole(userId: string, role: AppRole): Promise<void> {
+  // Replace role cleanly
+  const { error: delError } = await supabase.from('user_roles').delete().eq('user_id', userId);
+  if (delError) throw delError;
+  const { error: insError } = await supabase
+    .from('user_roles')
+    .insert({ user_id: userId, role });
+  if (insError) throw insError;
+}
+
+export async function adminUploadChallengeFile(
+  challengeId: string,
+  file: File,
+  uploadedBy: string
+): Promise<ChallengeFile> {
+  const safeName = sanitizeFileName(file.name);
+  const storagePath = `${challengeId}/${Date.now()}-${safeName}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from('challenge-files')
+    .upload(storagePath, file, {
+      contentType: file.type || 'application/octet-stream',
+      upsert: false,
+    });
+  if (uploadError) throw uploadError;
+
+  // Compute SHA-256 checksum client-side for file integrity display
+  let sha256 = '';
+  try {
+    const buffer = await file.arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', buffer);
+    sha256 = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  } catch {
+    sha256 = '';
+  }
+
+  const { data, error } = await supabase
+    .from('challenge_files')
+    .insert({
+      challenge_id: challengeId,
+      file_name: file.name,
+      storage_path: storagePath,
+      mime_type: file.type || 'application/octet-stream',
+      size_bytes: file.size,
+      sha256,
+      uploaded_by: uploadedBy,
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    // Cleanup orphan object if DB insert fails
+    await supabase.storage.from('challenge-files').remove([storagePath]);
+    throw error;
+  }
+
+  return data as ChallengeFile;
+}
+
+export async function adminDeleteChallengeFile(file: ChallengeFile): Promise<void> {
+  await supabase.storage.from('challenge-files').remove([file.storage_path]);
+  const { error } = await supabase.from('challenge_files').delete().eq('id', file.id);
+  if (error) throw error;
+}
+
+export async function adminReplaceChallengeFile(
+  existing: ChallengeFile,
+  nextFile: File,
+  uploadedBy: string
+): Promise<ChallengeFile> {
+  const created = await adminUploadChallengeFile(existing.challenge_id, nextFile, uploadedBy);
+  await adminDeleteChallengeFile(existing);
+  return created;
+}
+
+export async function adminCreateHint(payload: {
+  challenge_id: string;
+  title: string;
+  content: string;
+  point_cost: number;
+  sort_order: number;
+}): Promise<ChallengeHint> {
+  const { data, error } = await supabase
+    .from('challenge_hints')
+    .insert(payload)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data as ChallengeHint;
+}
+
+export async function adminDeleteHint(hintId: string): Promise<void> {
+  const { error } = await supabase.from('challenge_hints').delete().eq('id', hintId);
+  if (error) throw error;
+}

@@ -1,0 +1,7 @@
+project_id = "ipnet-cyber-battle"
+
+[functions.submit-flag]
+verify_jwt = true
+
+[functions.download-challenge-file]
+verify_jwt = true

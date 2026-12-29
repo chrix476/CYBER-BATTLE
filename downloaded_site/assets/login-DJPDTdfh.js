@@ -1,0 +1,1 @@
+import{w as e}from"./index--sU0khGw.js";import{t}from"./account-form-Ol5BF_Vy.js";var n=e();function r(){return(0,n.jsx)(t,{})}export{r as component};
