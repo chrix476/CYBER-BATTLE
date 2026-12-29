@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Upload } from 'lucide-react';
+import { KeyRound, Shield, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/lib/supabase';
 import { fetchLeaderboard, fetchUserSolves, updateOwnProfile, uploadAvatar } from '@/lib/api';
 import { profileSchema } from '@/lib/validators';
 import { PageHeading } from '@/components/PageHeading';
@@ -21,6 +22,13 @@ export function ProfilePage() {
   const [fullName, setFullName] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
   const [biography, setBiography] = useState('');
+
+  // Password change state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordStatus, setPasswordStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     if (profile) {
@@ -98,6 +106,61 @@ export function ProfilePage() {
     }
   };
 
+  const handlePasswordChange = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user?.email) return;
+    setPasswordStatus(null);
+
+    if (newPassword.length < 8) {
+      setPasswordStatus({ type: 'error', text: 'New password must be at least 8 characters.' });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordStatus({ type: 'error', text: 'New passwords do not match.' });
+      return;
+    }
+    if (currentPassword === newPassword) {
+      setPasswordStatus({ type: 'error', text: 'New password must be different from the current password.' });
+      return;
+    }
+
+    setChangingPassword(true);
+    try {
+      // Re-authenticate with current password before updating
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword,
+      });
+      if (verifyErr) {
+        setPasswordStatus({ type: 'error', text: 'Current password is incorrect.' });
+        toast.error('Current password is incorrect.');
+        return;
+      }
+
+      const { error: updateErr } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (updateErr) {
+        setPasswordStatus({ type: 'error', text: updateErr.message });
+        toast.error(updateErr.message);
+        return;
+      }
+
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      const msg = 'Your password has been updated successfully.';
+      setPasswordStatus({ type: 'success', text: msg });
+      toast.success(msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to update password.';
+      setPasswordStatus({ type: 'error', text: msg });
+      toast.error(msg);
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   const totalPoints = solves.reduce((acc, s) => acc + s.points_awarded, 0);
 
   return (
@@ -118,65 +181,130 @@ export function ProfilePage() {
       </PageHeading>
 
       <div className="detail-grid">
-        <div className="panel">
-          <h2 style={{ marginTop: 0, marginBottom: 20 }}>Public profile</h2>
-          <form onSubmit={handleSave}>
-            <div className="field">
-              <label htmlFor="prof-username">Username</label>
-              <input
-                id="prof-username"
-                required
-                maxLength={40}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="prof-fullname">Full name</label>
-              <input
-                id="prof-fullname"
-                maxLength={100}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="prof-avatar">Avatar image URL</label>
-              <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="panel">
+            <h2 style={{ marginTop: 0, marginBottom: 20 }}>Public profile</h2>
+            <form onSubmit={handleSave}>
+              <div className="field">
+                <label htmlFor="prof-username">Username</label>
                 <input
-                  id="prof-avatar"
-                  maxLength={1000}
-                  placeholder="https://..."
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
+                  id="prof-username"
+                  required
+                  maxLength={40}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                 />
-                <label className="btn btn-outline small" style={{ cursor: 'pointer' }}>
-                  <Upload size={14} />
-                  {uploading ? '...' : 'Upload'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    style={{ display: 'none' }}
-                    onChange={(e) => handleAvatarUpload(e.target.files?.[0])}
-                  />
-                </label>
               </div>
+              <div className="field">
+                <label htmlFor="prof-fullname">Full name</label>
+                <input
+                  id="prof-fullname"
+                  maxLength={100}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="prof-avatar">Avatar image URL</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    id="prof-avatar"
+                    maxLength={1000}
+                    placeholder="https://..."
+                    value={avatarUrl}
+                    onChange={(e) => setAvatarUrl(e.target.value)}
+                  />
+                  <label className="btn btn-outline small" style={{ cursor: 'pointer' }}>
+                    <Upload size={14} />
+                    {uploading ? '...' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) => handleAvatarUpload(e.target.files?.[0])}
+                    />
+                  </label>
+                </div>
+              </div>
+              <div className="field">
+                <label htmlFor="prof-bio">Biography</label>
+                <textarea
+                  id="prof-bio"
+                  maxLength={1000}
+                  placeholder="Tell the arena about your cybersecurity interests..."
+                  value={biography}
+                  onChange={(e) => setBiography(e.target.value)}
+                />
+              </div>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving && <span className="spinner" />}
+                Save profile
+              </button>
+            </form>
+          </div>
+
+          <div className="panel">
+            <div className="eyebrow" style={{ marginBottom: 8 }}>
+              <KeyRound size={13} /> SECURITY
             </div>
-            <div className="field">
-              <label htmlFor="prof-bio">Biography</label>
-              <textarea
-                id="prof-bio"
-                maxLength={1000}
-                placeholder="Tell the arena about your cybersecurity interests..."
-                value={biography}
-                onChange={(e) => setBiography(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving && <span className="spinner" />}
-              Save profile
-            </button>
-          </form>
+            <h2 style={{ marginTop: 0, marginBottom: 18 }}>Change password</h2>
+            <form onSubmit={handlePasswordChange}>
+              <div className="field">
+                <label htmlFor="current-pass">Current password</label>
+                <input
+                  id="current-pass"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="new-pass">New password</label>
+                <input
+                  id="new-pass"
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="confirm-new-pass">Confirm new password</label>
+                <input
+                  id="confirm-new-pass"
+                  type="password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  placeholder="Repeat new password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+              </div>
+              {passwordStatus && (
+                <div
+                  role="status"
+                  className={`notice ${
+                    passwordStatus.type === 'success' ? 'notice-success' : 'notice-error'
+                  }`}
+                >
+                  {passwordStatus.text}
+                </div>
+              )}
+              <button type="submit" className="btn btn-outline" disabled={changingPassword}>
+                {changingPassword && <span className="spinner" />}
+                Update password
+              </button>
+            </form>
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
