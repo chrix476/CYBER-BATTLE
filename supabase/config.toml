@@ -1,4 +1,4 @@
-project_id = "ipnet-cyber-battle"
+project_id = "ucao-cyber-battle"
 
 [functions.submit-flag]
 verify_jwt = true

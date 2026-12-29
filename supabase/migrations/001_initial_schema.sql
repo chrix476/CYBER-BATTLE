@@ -1,5 +1,5 @@
 -- ============================================================================
--- IPNET CYBER BATTLE — CTF PLATFORM
+-- UCAO CYBER BATTLE — CTF PLATFORM
 -- Initial Normalized Database Schema, RLS Policies, Security RPCs & Storage
 -- ============================================================================
 
@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS public.competitions (
   name text NOT NULL CHECK (char_length(name) BETWEEN 2 AND 120),
   slug text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9-]+$'),
   description text NOT NULL DEFAULT '',
-  flag_format text NOT NULL DEFAULT 'IPNET{...}',
+  flag_format text NOT NULL DEFAULT 'UCAO{...}',
   target_challenges integer NOT NULL DEFAULT 23 CHECK (target_challenges >= 0),
   target_categories integer NOT NULL DEFAULT 4 CHECK (target_categories >= 0),
   is_active boolean NOT NULL DEFAULT false,
@@ -742,8 +742,8 @@ AS $$
     LIMIT 1
   )
   SELECT jsonb_build_object(
-    'competition_name', coalesce((SELECT name FROM active_comp), 'IPNET Cyber Battle 1'),
-    'flag_format', coalesce((SELECT flag_format FROM active_comp), 'IPNET{...}'),
+    'competition_name', coalesce((SELECT name FROM active_comp), 'UCAO Cyber Battle'),
+    'flag_format', coalesce((SELECT flag_format FROM active_comp), 'UCAO{...}'),
     'target_challenges', coalesce((SELECT target_challenges FROM active_comp), 23),
     'target_categories', coalesce((SELECT target_categories FROM active_comp), 4),
     'published_challenges', (SELECT count(*) FROM public.challenges WHERE status = 'published'),
@@ -951,10 +951,10 @@ INSERT INTO public.competitions (
   is_visible
 )
 VALUES (
-  'IPNET Cyber Battle 1',
-  'ipnet-cyber-battle-1',
-  'Hands-on cybersecurity competition hosted on IPNET CYBER BATTLE for students, beginners, and enthusiasts. 23 challenges across 4 administrator-configured categories.',
-  'IPNET{...}',
+  'UCAO Cyber Battle',
+  'ucao-cyber-battle',
+  'Hands-on cybersecurity competition hosted on UCAO CYBER BATTLE for students, beginners, and enthusiasts. 23 challenges across 4 administrator-configured categories.',
+  'UCAO{...}',
   23,
   4,
   true,

@@ -24,8 +24,8 @@ import type { Category, Challenge, LeaderboardEntry, PublicStats } from '@/types
 export function LandingPage() {
   const { user } = useAuth();
   const [stats, setStats] = useState<PublicStats>({
-    competition_name: 'IPNET Cyber Battle 1',
-    flag_format: 'IPNET{...}',
+    competition_name: 'UCAO Cyber Battle',
+    flag_format: 'UCAO{...}',
     target_challenges: 23,
     target_categories: 4,
     published_challenges: 0,
@@ -78,9 +78,9 @@ export function LandingPage() {
             <span /> THE NEXT GENERATION OF CYBER TALENT
           </div>
           <h1>
-            IPNET
+            UCAO
             <br />
-            CYBER BATTLE <span className="text-primary">1</span>
+            CYBER <span className="text-primary">BATTLE</span>
             <span className="title-cursor">_</span>
           </h1>
           <div className="hero-tagline">

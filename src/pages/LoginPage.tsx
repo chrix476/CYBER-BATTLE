@@ -25,7 +25,7 @@ export function LoginPage() {
       toast.error(authErr.message);
       return;
     }
-    toast.success('Welcome back to IPNET CYBER BATTLE.');
+    toast.success('Welcome back to UCAO CYBER BATTLE.');
     navigate(from, { replace: true });
   };
 
@@ -46,7 +46,7 @@ export function LoginPage() {
                 type="email"
                 required
                 autoComplete="email"
-                placeholder="operator@ipnet.local"
+                placeholder="operator@ucao.local"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />

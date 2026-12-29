@@ -1,9 +1,9 @@
 {
-  "name": "ipnet-cyber-battle",
+  "name": "ucao-cyber-battle",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "IPNET CYBER BATTLE — Capture The Flag Platform",
+  "description": "UCAO CYBER BATTLE — Capture The Flag Platform",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

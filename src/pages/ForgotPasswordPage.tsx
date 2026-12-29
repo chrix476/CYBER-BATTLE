@@ -44,7 +44,7 @@ export function ForgotPasswordPage() {
                 type="email"
                 required
                 autoComplete="email"
-                placeholder="operator@ipnet.local"
+                placeholder="operator@ucao.local"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />

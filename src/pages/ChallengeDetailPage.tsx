@@ -143,7 +143,7 @@ export function ChallengeDetailPage() {
     );
   }
 
-  const flagFormat = challenge.flag_format_override || challenge.competition?.flag_format || 'IPNET{...}';
+  const flagFormat = challenge.flag_format_override || challenge.competition?.flag_format || 'UCAO{...}';
 
   return (
     <main className="shell page-main">
@@ -186,10 +186,10 @@ export function ChallengeDetailPage() {
           style={{ display: 'flex', flexWrap: 'wrap', gap: 18, fontSize: 12, marginTop: 10 }}
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <UserIcon size={13} /> Author: {challenge.author?.name ?? 'IPNET CYBER BATTLE'}
+            <UserIcon size={13} /> Author: {challenge.author?.name ?? 'UCAO CYBER BATTLE'}
           </span>
           <span>{challenge.solves_count ?? 0} solves</span>
-          <span>{challenge.competition?.name ?? 'IPNET Cyber Battle 1'}</span>
+          <span>{challenge.competition?.name ?? 'UCAO Cyber Battle'}</span>
         </div>
       </div>
 

@@ -19,8 +19,8 @@ import type {
 } from '@/types/database';
 
 const DEFAULT_PUBLIC_STATS: PublicStats = {
-  competition_name: 'IPNET Cyber Battle 1',
-  flag_format: 'IPNET{...}',
+  competition_name: 'UCAO Cyber Battle',
+  flag_format: 'UCAO{...}',
   target_challenges: 23,
   target_categories: 4,
   published_challenges: 0,

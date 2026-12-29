@@ -9,13 +9,13 @@ export function AboutPage() {
       <PageHeading
         eyebrow="KNOW THE ARENA"
         title="Curiosity without limits. Hacking with boundaries."
-        description="IPNET Cyber Battle 1 is a hands-on competition for cybersecurity students, beginners, and enthusiasts hosted on IPNET CYBER BATTLE."
+        description="UCAO Cyber Battle is a hands-on competition for cybersecurity students, beginners, and enthusiasts."
       />
       <div className="panel markdown">
         <h2>How it works</h2>
         <p>
           Explore published challenges, investigate their resources, and submit flags in the format{' '}
-          <code>IPNET{'{...}'}</code>. Every challenge awards fixed points once per player.
+          <code>UCAO{'{...}'}</code>. Every challenge awards fixed points once per player.
           Rankings are ordered by total points in descending order (tie-breaker: earliest last solve).
         </p>
 
@@ -30,7 +30,7 @@ export function AboutPage() {
 
         <h2>Competition setup</h2>
         <p>
-          IPNET Cyber Battle 1 is designed to host <strong>23 challenges</strong> across{' '}
+          UCAO Cyber Battle is designed to host <strong>23 challenges</strong> across{' '}
           <strong>4 administrator-configured categories</strong>. Actual challenge content and files
           are published directly by the competition organizers through the administrative dashboard.
         </p>

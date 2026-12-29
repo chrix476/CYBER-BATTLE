@@ -45,7 +45,7 @@ export function RegisterPage() {
     }
 
     if (data.session) {
-      toast.success('Account created! Welcome to IPNET Cyber Battle 1.');
+      toast.success('Account created! Welcome to UCAO Cyber Battle.');
       navigate('/profile');
     } else {
       const msg = 'Registration successful! Please check your email to confirm your account before logging in.';
@@ -60,7 +60,7 @@ export function RegisterPage() {
         <PageHeading
           eyebrow="JOIN THE BATTLE"
           title="Create your ID."
-          description="Register for IPNET Cyber Battle 1 and claim your spot on the leaderboard."
+          description="Register for UCAO Cyber Battle and claim your spot on the leaderboard."
         />
         <div className="panel">
           <form onSubmit={handleSubmit}>
@@ -95,7 +95,7 @@ export function RegisterPage() {
                 type="email"
                 required
                 autoComplete="email"
-                placeholder="operator@ipnet.local"
+                placeholder="operator@ucao.local"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />

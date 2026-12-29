@@ -85,7 +85,7 @@ export function AdminPage() {
   // Competition form
   const [compName, setCompName] = useState('');
   const [compDesc, setCompDesc] = useState('');
-  const [compFlagFmt, setCompFlagFmt] = useState('IPNET{...}');
+  const [compFlagFmt, setCompFlagFmt] = useState('UCAO{...}');
   const [compTargetCh, setCompTargetCh] = useState(23);
   const [compTargetCat, setCompTargetCat] = useState(4);
 
@@ -430,7 +430,7 @@ export function AdminPage() {
                 <div style={{ padding: 30 }}>
                   <EmptyState
                     title="No challenges here yet"
-                    description="Click 'New challenge' above to populate IPNET Cyber Battle 1."
+                    description="Click 'New challenge' above to populate UCAO Cyber Battle."
                     icon="inbox"
                   />
                 </div>
@@ -721,7 +721,7 @@ export function AdminPage() {
                     <label>Competition name</label>
                     <input
                       required
-                      placeholder="IPNET Cyber Battle 2"
+                      placeholder="UCAO Cyber Battle 2"
                       value={compName}
                       onChange={(e) => setCompName(e.target.value)}
                     />

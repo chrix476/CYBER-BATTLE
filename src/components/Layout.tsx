@@ -36,7 +36,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <Terminal size={20} />
             </span>
             <span>
-              IPNET <span className="text-primary">CYBER</span> BATTLE
+              UCAO <span className="text-primary">CYBER</span> BATTLE
               <span className="logo-ctf">CTF</span>
             </span>
           </Link>
@@ -110,14 +110,14 @@ export function Layout({ children }: { children: ReactNode }) {
             <Terminal size={16} />
           </span>
           <span>
-            IPNET <span className="text-primary">CYBER</span> BATTLE
+            UCAO <span className="text-primary">CYBER</span> BATTLE
             <span className="logo-ctf">CTF</span>
           </span>
         </Link>
         <span>Built for the curious. Made for the fearless.</span>
         <div>
           <Link to="/about">Competition rules</Link>
-          <span className="mono">© 2026 IPNET CYBER BATTLE</span>
+          <span className="mono">© 2026 UCAO CYBER BATTLE</span>
         </div>
       </footer>
     </div>

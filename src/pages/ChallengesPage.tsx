@@ -256,7 +256,7 @@ export function ChallengesPage() {
                   </span>
                   <span className="text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <UserIcon size={12} />
-                    {ch.author?.name ?? 'IPNET CYBER BATTLE'}
+                    {ch.author?.name ?? 'UCAO CYBER BATTLE'}
                   </span>
                   {ch.is_solved ? (
                     <span className="mono text-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>

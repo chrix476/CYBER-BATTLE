@@ -1,6 +1,6 @@
-# IPNET CYBER BATTLE — CTF Platform
+# UCAO CYBER BATTLE — CTF Platform
 
-Plateforme Capture The Flag (CTF) complète construite à partir de l'identité visuelle téléchargée depuis Lovable (`downloaded_site/`) et finalisée selon l'ensemble du cahier des charges **IPNET CYBER BATTLE PLATFORM**.
+Plateforme Capture The Flag (CTF) complète construite à partir de l'identité visuelle téléchargée depuis Lovable (`downloaded_site/`) et finalisée selon l'ensemble du cahier des charges **UCAO CYBER BATTLE PLATFORM**.
 
 ## Architecture
 
@@ -13,7 +13,7 @@ Plateforme Capture The Flag (CTF) complète construite à partir de l'identité 
 - **Pages publiques & joueurs** :
   - `/` Landing page fidèle au design original (`cyber-skull.png`, palette sombre + cyan électrique + violet), connectée aux stats temps réel, catégories configurables, challenges vedettes et Top opérateurs.
   - `/challenges` Catalogue complet (recherche, filtres catégorie / difficulté / statut résolu, tri par points ou titre, pagination).
-  - `/challenge/:id` Détails complets avec rendu **Markdown sécurisé**, infos de connexion, téléchargement de fichiers par **URL signées temporaires**, indices dépliables et soumission de flag (`IPNET{...}`).
+  - `/challenge/:id` Détails complets avec rendu **Markdown sécurisé**, infos de connexion, téléchargement de fichiers par **URL signées temporaires**, indices dépliables et soumission de flag (`UCAO{...}`).
   - `/leaderboard` Podium Top 3, recherche par pseudo, mise à jour **temps réel** (Supabase Realtime), mise en avant du classement du joueur connecté.
   - `/login`, `/register`, `/forgot-password`, `/reset-password`, `/profile` (avec upload d'avatar, bio, historique des résolutions et rang).
   - `/about` Règles et présentation de la compétition.
@@ -22,7 +22,7 @@ Plateforme Capture The Flag (CTF) complète construite à partir de l'identité 
   - CRUD complet des challenges (création, édition, publication, dépublication, archivage, suppression avec confirmation, aperçu Markdown en direct).
   - Configuration sécurisée du flag attendu (stocké **haché en SHA-256 salé** via RPC `admin_set_challenge_flag`, jamais relu en clair côté frontend).
   - Upload multiple, remplacement et suppression des fichiers joints (bucket privé `challenge-files`, max 50 Mo, contrôle des extensions CTF).
-  - Gestion des indices (`challenge_hints`), catégories (prêt pour vos 4 catégories), auteurs et compétitions (`IPNET Cyber Battle 1` déjà pré-configurée **sans inventer les 23 challenges**).
+  - Gestion des indices (`challenge_hints`), catégories (prêt pour vos 4 catégories), auteurs et compétitions (`UCAO Cyber Battle` déjà pré-configurée **sans inventer les 23 challenges**).
   - Gestion des joueurs (scores, solves, rôle `player`/`admin`) et journal des soumissions.
 - **Base de données & Sécurité (`supabase/`)** :
   - [`supabase/migrations/001_initial_schema.sql`](./supabase/migrations/001_initial_schema.sql) : 12 tables normalisées (`profiles`, `user_roles`, `competitions`, `categories`, `challenge_authors`, `challenges`, `challenge_flags`, `challenge_files`, `challenge_hints`, `submissions`, `solves`, `score_history`), clés étrangères, index, contraintes, RLS strict sur chaque table, buckets Storage et policies.

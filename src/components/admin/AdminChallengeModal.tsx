@@ -514,7 +514,7 @@ export function AdminChallengeModal({
                 type="text"
                 className="search-input mono"
                 style={{ padding: '7px 10px', fontSize: 12 }}
-                placeholder="Optional flag format override (default: IPNET{...})"
+                placeholder="Optional flag format override (default: UCAO{...})"
                 value={flagFormatOverride}
                 onChange={(e) => setFlagFormatOverride(e.target.value)}
               />
@@ -541,7 +541,7 @@ export function AdminChallengeModal({
                   id="ch-flag"
                   type="text"
                   className="mono"
-                  placeholder="IPNET{...}"
+                  placeholder="UCAO{...}"
                   autoComplete="off"
                   value={newFlag}
                   onChange={(e) => setNewFlag(e.target.value)}
