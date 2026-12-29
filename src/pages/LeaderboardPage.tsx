@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Award, RefreshCw, Search, Trophy } from 'lucide-react';
-import { fetchLeaderboard } from '@/lib/api';
+import { fetchLeaderboard, fetchScoreTimeline } from '@/lib/api';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { PageHeading } from '@/components/PageHeading';
 import { EmptyState } from '@/components/EmptyState';
 import { Avatar } from '@/components/Avatar';
+import { ScoreTimelineChart } from '@/components/ScoreTimelineChart';
 import { useAuth } from '@/contexts/AuthContext';
-import type { LeaderboardEntry } from '@/types/database';
+import type { LeaderboardEntry, ScoreTimelineSeries } from '@/types/database';
 
 const PAGE_SIZE = 20;
 
 export function LeaderboardPage() {
   const { user } = useAuth();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [timeline, setTimeline] = useState<ScoreTimelineSeries[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -23,6 +25,8 @@ export function LeaderboardPage() {
     try {
       const data = await fetchLeaderboard();
       setEntries(data);
+      const chartData = await fetchScoreTimeline(data, undefined, 10).catch(() => []);
+      setTimeline(chartData);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load leaderboard.');
     } finally {
@@ -138,6 +142,10 @@ export function LeaderboardPage() {
                 </div>
               ))}
             </div>
+          )}
+
+          {timeline.length > 0 && !search && (
+            <ScoreTimelineChart series={timeline} highlightUserId={user?.id} />
           )}
 
           <div className="filter-row">

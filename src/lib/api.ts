@@ -14,6 +14,7 @@ import type {
   FlagSubmitResult,
   LeaderboardEntry,
   PublicStats,
+  ScoreTimelineSeries,
   SolveRecord,
   SubmissionRecord,
 } from '@/types/database';
@@ -180,6 +181,94 @@ export async function fetchLeaderboard(competitionId?: string): Promise<Leaderbo
     total_points: Number(row.total_points),
     solves_count: Number(row.solves_count),
   }));
+}
+
+export async function fetchScoreTimeline(
+  leaderboard: LeaderboardEntry[],
+  competitionId?: string,
+  topN = 10
+): Promise<ScoreTimelineSeries[]> {
+  if (!isSupabaseConfigured || leaderboard.length === 0) return [];
+
+  const topPlayers = leaderboard.slice(0, topN);
+  const topIds = topPlayers.map((p) => p.user_id);
+  const orderMap = new Map(topPlayers.map((p, idx) => [p.user_id, idx]));
+
+  // Try server-side RPC first if migration 003_score_timeline.sql has been applied
+  const rpcRes = await supabase.rpc('get_score_timeline', {
+    p_competition_id: competitionId ?? null,
+    p_top_n: topN,
+  });
+
+  if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+    const seriesMap = new Map<string, ScoreTimelineSeries>();
+    for (const row of rpcRes.data as Array<{
+      user_id: string;
+      username: string;
+      solved_at: string;
+      cumulative_points: number;
+    }>) {
+      let s = seriesMap.get(row.user_id);
+      if (!s) {
+        s = { user_id: row.user_id, username: row.username, points: [], final_points: 0 };
+        seriesMap.set(row.user_id, s);
+      }
+      const pts = Number(row.cumulative_points);
+      s.points.push({
+        time: row.solved_at,
+        timestamp: new Date(row.solved_at).getTime(),
+        points: pts,
+      });
+      s.final_points = pts;
+    }
+    return [...seriesMap.values()].sort(
+      (a, b) => (orderMap.get(a.user_id) ?? 999) - (orderMap.get(b.user_id) ?? 999)
+    );
+  }
+
+  // Seamless fallback: build timeline directly from public solves + leaderboard usernames
+  let query = supabase
+    .from('solves')
+    .select('user_id, points_awarded, solved_at')
+    .in('user_id', topIds)
+    .order('solved_at', { ascending: true });
+
+  if (competitionId) {
+    query = query.eq('competition_id', competitionId);
+  }
+
+  const { data, error } = await query;
+  if (error || !data) return [];
+
+  const nameMap = new Map(topPlayers.map((p) => [p.user_id, p.username]));
+  const runningMap = new Map<string, number>();
+  const seriesMap = new Map<string, ScoreTimelineSeries>();
+
+  for (const row of data as Array<{ user_id: string; points_awarded: number; solved_at: string }>) {
+    const nextTotal = (runningMap.get(row.user_id) ?? 0) + Number(row.points_awarded);
+    runningMap.set(row.user_id, nextTotal);
+
+    let s = seriesMap.get(row.user_id);
+    if (!s) {
+      s = {
+        user_id: row.user_id,
+        username: nameMap.get(row.user_id) ?? 'Operator',
+        points: [],
+        final_points: 0,
+      };
+      seriesMap.set(row.user_id, s);
+    }
+    s.points.push({
+      time: row.solved_at,
+      timestamp: new Date(row.solved_at).getTime(),
+      points: nextTotal,
+    });
+    s.final_points = nextTotal;
+  }
+
+  return [...seriesMap.values()].sort(
+    (a, b) => (orderMap.get(a.user_id) ?? 999) - (orderMap.get(b.user_id) ?? 999)
+  );
 }
 
 export async function fetchUserSolves(userId: string): Promise<SolveRecord[]> {

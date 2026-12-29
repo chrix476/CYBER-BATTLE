@@ -141,6 +141,19 @@ export interface LeaderboardEntry {
   last_solve_at: string | null;
 }
 
+export interface ScoreTimelinePoint {
+  time: string;
+  timestamp: number;
+  points: number;
+}
+
+export interface ScoreTimelineSeries {
+  user_id: string;
+  username: string;
+  points: ScoreTimelinePoint[];
+  final_points: number;
+}
+
 export interface PublicStats {
   competition_name: string;
   flag_format: string;
