@@ -593,7 +593,7 @@ export function AdminChallengeModal({
                 </label>
               </div>
               <p className="text-muted" style={{ fontSize: 11, margin: '0 0 10px' }}>
-                Supports ZIP, PDF, images, PCAP, TXT, source code, binaries (max 50 MB each). Stored in private bucket.
+                Accepts all CTF file formats — audio (.wav, .mp3, .flac), images, video, archives, PCAP, forensics dumps, binaries, source code, extensionless or custom extensions (max 50 MB each). Stored in private bucket.
               </p>
               {files.length === 0 ? (
                 <p className="text-muted" style={{ fontSize: 12 }}>No files attached yet.</p>

@@ -70,23 +70,14 @@ export const competitionSchema = z.object({
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 
-export const ALLOWED_FILE_EXTENSIONS = new Set([
-  'zip', 'tar', 'gz', '7z', 'rar',
-  'pdf', 'txt', 'md', 'csv', 'json', 'xml', 'log', 'yaml', 'yml',
-  'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg',
-  'pcap', 'pcapng', 'cap',
-  'c', 'cpp', 'h', 'py', 'js', 'ts', 'go', 'rs', 'java', 'php', 'rb', 'sh', 'sql', 'html', 'css', 'asm',
-  'bin', 'elf', 'exe', 'apk', 'so', 'o', 'out', 'img', 'iso', 'raw', 'mem', 'db', 'sqlite',
-]);
-
 export function validateChallengeFile(file: File): string | null {
+  if (!file.name || file.name.trim().length === 0) return 'Invalid file name.';
+  if (file.name.length > 255) return `${file.name}: file name exceeds 255 characters.`;
+  if (file.name.includes('\0') || file.name.includes('/') || file.name.includes('\\')) {
+    return `${file.name}: file name contains invalid path characters.`;
+  }
   if (file.size === 0) return `${file.name}: file is empty.`;
   if (file.size > MAX_UPLOAD_BYTES) return `${file.name}: exceeds the 50 MB upload limit.`;
-  const parts = file.name.toLowerCase().split('.');
-  const ext = parts.length > 1 ? parts[parts.length - 1] : '';
-  if (ext && !ALLOWED_FILE_EXTENSIONS.has(ext)) {
-    return `${file.name}: extension .${ext} is not in the allowed CTF resource list.`;
-  }
   return null;
 }
 
