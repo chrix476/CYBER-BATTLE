@@ -8,18 +8,36 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Download,
   FileArchive,
+  FileText,
   Flag,
   Lightbulb,
+  Lock,
   Terminal,
+  Upload,
   User as UserIcon,
+  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { fetchChallengeById, getChallengeFileDownloadUrl, submitFlag } from '@/lib/api';
-import { difficultyBadgeClass, flagSchema, formatBytes } from '@/lib/validators';
+import {
+  fetchChallengeById,
+  fetchOwnWriteup,
+  getChallengeFileDownloadUrl,
+  getWriteupDownloadUrl,
+  submitFlag,
+  submitWriteup,
+} from '@/lib/api';
+import {
+  difficultyBadgeClass,
+  flagSchema,
+  formatBytes,
+  splitChallengePoints,
+  validateWriteupFile,
+} from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
-import type { Challenge, ChallengeFile, FlagSubmitResult } from '@/types/database';
+import type { Challenge, ChallengeFile, ChallengeWriteup, FlagSubmitResult } from '@/types/database';
 
 export function ChallengeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -34,15 +52,27 @@ export function ChallengeDetailPage() {
   const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
+  // Write-up submission state
+  const [writeup, setWriteup] = useState<ChallengeWriteup | null>(null);
+  const [writeupFile, setWriteupFile] = useState<File | null>(null);
+  const [writeupNotes, setWriteupNotes] = useState('');
+  const [submittingWriteup, setSubmittingWriteup] = useState(false);
+  const [downloadingWriteup, setDownloadingWriteup] = useState(false);
+
   useEffect(() => {
     if (!id) return;
     let active = true;
     setLoading(true);
     setError(null);
-    fetchChallengeById(id, user?.id)
-      .then((ch) => {
+    Promise.all([
+      fetchChallengeById(id, user?.id),
+      user?.id ? fetchOwnWriteup(user.id, id) : Promise.resolve(null),
+    ])
+      .then(([ch, wu]) => {
         if (!active) return;
         setChallenge(ch);
+        setWriteup(wu);
+        setWriteupNotes(wu?.notes ?? '');
       })
       .catch((err) => {
         if (!active) return;
@@ -92,6 +122,62 @@ export function ChallengeDetailPage() {
       toast.error(err instanceof Error ? err.message : 'Flag submission failed.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleWriteupSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user || !challenge) return;
+    if (!writeupFile && !writeup?.storage_path && !writeupNotes.trim()) {
+      toast.error('Please attach a write-up document or add notes.');
+      return;
+    }
+    if (writeupFile) {
+      const errMsg = validateWriteupFile(writeupFile);
+      if (errMsg) {
+        toast.error(errMsg);
+        return;
+      }
+    }
+
+    setSubmittingWriteup(true);
+    try {
+      const res = await submitWriteup({
+        userId: user.id,
+        challengeId: challenge.id,
+        file: writeupFile,
+        notes: writeupNotes,
+        existingFile:
+          !writeupFile && writeup?.storage_path
+            ? {
+                file_name: writeup.file_name,
+                storage_path: writeup.storage_path,
+                mime_type: writeup.mime_type,
+                size_bytes: writeup.size_bytes,
+              }
+            : undefined,
+      });
+      toast.success(res.message);
+      setWriteupFile(null);
+      const refreshed = await fetchOwnWriteup(user.id, challenge.id);
+      setWriteup(refreshed);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to submit write-up.');
+    } finally {
+      setSubmittingWriteup(false);
+    }
+  };
+
+  const handleDownloadOwnWriteup = async () => {
+    if (!writeup?.storage_path) return;
+    setDownloadingWriteup(true);
+    try {
+      const url = await getWriteupDownloadUrl(writeup.storage_path, writeup.file_name);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Download failed.');
+    } finally {
+      setDownloadingWriteup(false);
     }
   };
 
@@ -331,96 +417,328 @@ export function ChallengeDetailPage() {
           )}
         </div>
 
-        {/* Right: Flag Submission Card */}
-        <div style={{ position: 'sticky', top: 96 }}>
-          <div className="panel">
-            <div className="eyebrow" style={{ marginBottom: 10 }}>
-              <Flag size={13} /> FLAG SUBMISSION
-            </div>
-            <h3 style={{ marginBottom: 6 }}>Capture the Flag</h3>
-            <p className="text-muted" style={{ margin: '0 0 18px', fontSize: 12.5, lineHeight: 1.6 }}>
-              Flag format: <code className="mono text-primary">{flagFormat}</code>
-            </p>
+        {/* Right: Flag Submission & Write-up Cards */}
+        <div style={{ position: 'sticky', top: 96, display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {(() => {
+            const { flagPoints, writeupPoints } = splitChallengePoints(challenge.points);
+            return (
+              <>
+                <div className="panel">
+                  <div className="eyebrow" style={{ marginBottom: 10 }}>
+                    <Flag size={13} /> STEP 1 · FLAG SUBMISSION
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'baseline',
+                      gap: 8,
+                      marginBottom: 6,
+                    }}
+                  >
+                    <h3>Capture the Flag</h3>
+                    <span className="badge">{flagPoints} pts</span>
+                  </div>
+                  <p className="text-muted" style={{ margin: '0 0 14px', fontSize: 12.5, lineHeight: 1.6 }}>
+                    Flag format: <code className="mono text-primary">{flagFormat}</code>
+                  </p>
 
-            {challenge.is_solved && (
-              <div className="notice notice-success" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <CheckCircle2 size={18} />
-                <span>You have already solved this challenge and earned its points.</span>
-              </div>
-            )}
-
-            {user ? (
-              <form onSubmit={handleFlagSubmit}>
-                <div className="field">
-                  <label htmlFor="flag-input">Submitted flag</label>
-                  <input
-                    id="flag-input"
-                    name="flag"
-                    type="text"
+                  {/* 50/50 Split indicator */}
+                  <div
                     className="mono"
-                    placeholder="Enter your flag here..."
-                    value={flagInput}
-                    onChange={(e) => setFlagInput(e.target.value)}
-                    disabled={submitting || challenge.is_solved}
-                    autoComplete="off"
-                    spellCheck={false}
-                    maxLength={256}
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{ width: '100%' }}
-                  disabled={submitting || challenge.is_solved}
-                >
-                  {submitting && <span className="spinner" />}
-                  {challenge.is_solved ? 'CHALLENGE SOLVED' : 'SUBMIT FLAG'}
-                </button>
-              </form>
-            ) : (
-              <div>
-                <div className="notice notice-info">
-                  Log in or register an account to submit flags, download files, and appear on the leaderboard.
-                </div>
-                <Link to="/login" className="btn btn-primary" style={{ width: '100%' }}>
-                  Log in to submit
-                </Link>
-              </div>
-            )}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1fr',
+                      gap: 8,
+                      marginBottom: 16,
+                      padding: 10,
+                      borderRadius: 6,
+                      background: 'var(--background)',
+                      border: '1px solid var(--border)',
+                      fontSize: 10.5,
+                    }}
+                  >
+                    <div>
+                      <span className="text-muted">FLAG: </span>
+                      <strong className={challenge.is_solved ? 'text-success' : 'text-primary'}>
+                        {flagPoints} pts {challenge.is_solved ? '✓' : ''}
+                      </strong>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <span className="text-muted">WRITE-UP: </span>
+                      <strong
+                        className={writeup?.status === 'approved' ? 'text-success' : 'text-secondary-accent'}
+                      >
+                        {writeupPoints} pts {writeup?.status === 'approved' ? '✓' : ''}
+                      </strong>
+                    </div>
+                  </div>
 
-            {submitResult && (
-              <div
-                role="status"
-                className={`notice ${
-                  submitResult.status === 'correct'
-                    ? 'notice-success'
-                    : submitResult.status === 'already_solved'
-                    ? 'notice-info'
-                    : submitResult.status === 'rate_limited'
-                    ? 'notice-warning'
-                    : 'notice-error'
-                }`}
-                style={{ marginTop: 14 }}
-              >
-                {submitResult.message}
-              </div>
-            )}
+                  {challenge.is_solved && (
+                    <div className="notice notice-success" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                      <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
+                      <span>
+                        Flag validated (+{flagPoints} pts). Submit your write-up below to earn the remaining {writeupPoints} pts!
+                      </span>
+                    </div>
+                  )}
 
-            <div
-              className="text-muted mono"
-              style={{
-                marginTop: 18,
-                paddingTop: 14,
-                borderTop: '1px solid var(--border)',
-                fontSize: 10.5,
-                lineHeight: 1.7,
-              }}
-            >
-              <div>POINTS: {challenge.points} ({challenge.scoring_mode.toUpperCase()})</div>
-              <div>RATE LIMIT: 10 attempts / min</div>
-              <div>VALIDATION: Server-side secure RPC</div>
-            </div>
-          </div>
+                  {user ? (
+                    <form onSubmit={handleFlagSubmit}>
+                      <div className="field">
+                        <label htmlFor="flag-input">Submitted flag</label>
+                        <input
+                          id="flag-input"
+                          name="flag"
+                          type="text"
+                          className="mono"
+                          placeholder="Enter your flag here..."
+                          value={flagInput}
+                          onChange={(e) => setFlagInput(e.target.value)}
+                          disabled={submitting || challenge.is_solved}
+                          autoComplete="off"
+                          spellCheck={false}
+                          maxLength={256}
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        style={{ width: '100%' }}
+                        disabled={submitting || challenge.is_solved}
+                      >
+                        {submitting && <span className="spinner" />}
+                        {challenge.is_solved ? 'FLAG ACCEPTED' : `SUBMIT FLAG (+${flagPoints} PTS)`}
+                      </button>
+                    </form>
+                  ) : (
+                    <div>
+                      <div className="notice notice-info">
+                        Log in or register an account to submit flags, upload write-ups, and appear on the leaderboard.
+                      </div>
+                      <Link to="/login" className="btn btn-primary" style={{ width: '100%' }}>
+                        Log in to submit
+                      </Link>
+                    </div>
+                  )}
+
+                  {submitResult && (
+                    <div
+                      role="status"
+                      className={`notice ${
+                        submitResult.status === 'correct'
+                          ? 'notice-success'
+                          : submitResult.status === 'already_solved'
+                          ? 'notice-info'
+                          : submitResult.status === 'rate_limited'
+                          ? 'notice-warning'
+                          : 'notice-error'
+                      }`}
+                      style={{ marginTop: 14 }}
+                    >
+                      {submitResult.message}
+                    </div>
+                  )}
+
+                  <div
+                    className="text-muted mono"
+                    style={{
+                      marginTop: 16,
+                      paddingTop: 12,
+                      borderTop: '1px solid var(--border)',
+                      fontSize: 10,
+                      lineHeight: 1.7,
+                    }}
+                  >
+                    <div>TOTAL: {challenge.points} pts ({flagPoints} flag + {writeupPoints} write-up)</div>
+                    <div>RATE LIMIT: 10 attempts / min</div>
+                  </div>
+                </div>
+
+                {/* Write-up Submission Card */}
+                <div className="panel">
+                  <div className="eyebrow" style={{ marginBottom: 10 }}>
+                    <FileText size={13} /> STEP 2 · WRITE-UP
+                  </div>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <h3>Submit Write-up</h3>
+                    <span className="badge badge-purple">{writeupPoints} pts</span>
+                  </div>
+
+                  {!user ? (
+                    <p className="text-muted" style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6 }}>
+                      Log in to upload your write-up after capturing the flag.
+                    </p>
+                  ) : !challenge.is_solved ? (
+                    <div className="notice" style={{ display: 'flex', gap: 10, alignItems: 'center', margin: 0 }}>
+                      <Lock size={16} style={{ flexShrink: 0 }} className="text-muted" />
+                      <span className="text-muted">
+                        Capture the flag first to unlock write-up submission and earn the remaining {writeupPoints} pts.
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      {writeup?.status === 'pending' && (
+                        <div className="notice notice-warning" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                          <Clock size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                          <div>
+                            <strong>Pending admin review</strong>
+                            <div style={{ fontSize: 11.5, marginTop: 2 }}>
+                              Submitted {new Date(writeup.submitted_at).toLocaleString()}. An admin will validate or decline it to award +{writeupPoints} pts.
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {writeup?.status === 'approved' && (
+                        <div className="notice notice-success" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                          <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                          <div>
+                            <strong>Write-up validated! +{writeup.points_awarded} pts awarded</strong>
+                            {writeup.reviewer_comment && (
+                              <div style={{ fontSize: 11.5, marginTop: 4 }}>
+                                Admin note: {writeup.reviewer_comment}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {writeup?.status === 'rejected' && (
+                        <div className="notice notice-error" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                          <XCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                          <div>
+                            <strong>Write-up declined</strong>
+                            {writeup.reviewer_comment && (
+                              <div style={{ fontSize: 11.5, marginTop: 4 }}>
+                                Reason: {writeup.reviewer_comment}
+                              </div>
+                            )}
+                            <div style={{ fontSize: 11.5, marginTop: 4 }}>
+                              Update your document below and resubmit for review.
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {writeup?.storage_path && (
+                        <div
+                          className="row"
+                          style={{
+                            marginBottom: 12,
+                            padding: '10px 12px',
+                            borderRadius: 6,
+                            border: '1px solid var(--border)',
+                            background: 'var(--background)',
+                          }}
+                        >
+                          <div style={{ minWidth: 0 }}>
+                            <div
+                              className="mono"
+                              style={{ fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                            >
+                              {writeup.file_name}
+                            </div>
+                            <div className="text-muted mono" style={{ fontSize: 10 }}>
+                              {formatBytes(writeup.size_bytes)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-outline small"
+                            disabled={downloadingWriteup}
+                            onClick={handleDownloadOwnWriteup}
+                          >
+                            <Download size={13} />
+                          </button>
+                        </div>
+                      )}
+
+                      {writeup?.status !== 'approved' && (
+                        <form onSubmit={handleWriteupSubmit}>
+                          <div className="field">
+                            <label htmlFor="writeup-file">Write-up document (PDF, DOCX, MD, TXT, ZIP, image)</label>
+                            <label
+                              htmlFor="writeup-file"
+                              className="btn btn-outline small"
+                              style={{ width: '100%', cursor: 'pointer', justifyContent: 'flex-start' }}
+                            >
+                              <Upload size={14} />
+                              <span
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {writeupFile
+                                  ? `${writeupFile.name} (${formatBytes(writeupFile.size)})`
+                                  : writeup?.file_name
+                                  ? 'Replace document...'
+                                  : 'Choose file (max 20 MB)...'}
+                              </span>
+                            </label>
+                            <input
+                              id="writeup-file"
+                              type="file"
+                              accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md,.zip,.png,.jpg,.jpeg,.webp"
+                              style={{ display: 'none' }}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0] ?? null;
+                                if (file) {
+                                  const errMsg = validateWriteupFile(file);
+                                  if (errMsg) {
+                                    toast.error(errMsg);
+                                    e.target.value = '';
+                                    return;
+                                  }
+                                }
+                                setWriteupFile(file);
+                              }}
+                            />
+                          </div>
+
+                          <div className="field">
+                            <label htmlFor="writeup-notes">Notes / summary (optional)</label>
+                            <textarea
+                              id="writeup-notes"
+                              style={{ minHeight: 74, fontSize: 12.5 }}
+                              maxLength={4000}
+                              placeholder="Briefly explain your approach or paste a short write-up..."
+                              value={writeupNotes}
+                              onChange={(e) => setWriteupNotes(e.target.value)}
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            className="btn btn-secondary"
+                            style={{ width: '100%' }}
+                            disabled={submittingWriteup}
+                          >
+                            {submittingWriteup && <span className="spinner" />}
+                            {writeup?.status === 'pending'
+                              ? 'UPDATE WRITE-UP'
+                              : writeup?.status === 'rejected'
+                              ? 'RESUBMIT WRITE-UP'
+                              : 'SUBMIT WRITE-UP'}
+                          </button>
+                        </form>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </div>
       </div>
     </main>

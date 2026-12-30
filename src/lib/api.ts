@@ -3,12 +3,14 @@ import { sanitizeFileName } from '@/lib/validators';
 import type {
   AdminDashboardStats,
   AdminPlayerRow,
+  AdminWriteupRow,
   AppRole,
   Category,
   Challenge,
   ChallengeAuthor,
   ChallengeFile,
   ChallengeHint,
+  ChallengeWriteup,
   Competition,
   FlagStatusRow,
   FlagSubmitResult,
@@ -542,4 +544,128 @@ export async function adminCreateHint(payload: {
 export async function adminDeleteHint(hintId: string): Promise<void> {
   const { error } = await supabase.from('challenge_hints').delete().eq('id', hintId);
   if (error) throw error;
+}
+
+// ----------------------------------------------------------------------------
+// WRITE-UPS (50% Flag + 50% Approved Write-up)
+// ----------------------------------------------------------------------------
+export async function fetchOwnWriteup(
+  userId: string,
+  challengeId: string
+): Promise<ChallengeWriteup | null> {
+  if (!isSupabaseConfigured) return null;
+  const { data, error } = await supabase
+    .from('challenge_writeups')
+    .select('*')
+    .eq('user_id', userId)
+    .eq('challenge_id', challengeId)
+    .maybeSingle();
+  if (error) return null;
+  return (data as ChallengeWriteup | null) ?? null;
+}
+
+export async function fetchUserWriteups(userId: string): Promise<ChallengeWriteup[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('challenge_writeups')
+    .select('*')
+    .eq('user_id', userId)
+    .order('submitted_at', { ascending: false });
+  if (error) return [];
+  return (data ?? []) as ChallengeWriteup[];
+}
+
+export async function submitWriteup(payload: {
+  userId: string;
+  challengeId: string;
+  file?: File | null;
+  notes: string;
+  existingFile?: {
+    file_name: string;
+    storage_path: string;
+    mime_type: string;
+    size_bytes: number;
+  };
+}): Promise<{ status: string; message: string }> {
+  let fileMeta = {
+    file_name: payload.existingFile?.file_name ?? '',
+    storage_path: payload.existingFile?.storage_path ?? '',
+    mime_type: payload.existingFile?.mime_type ?? 'application/octet-stream',
+    size_bytes: payload.existingFile?.size_bytes ?? 0,
+  };
+
+  let uploadedPath: string | null = null;
+  if (payload.file) {
+    const safeName = sanitizeFileName(payload.file.name);
+    const storagePath = `${payload.userId}/${payload.challengeId}/${Date.now()}-${safeName}`;
+    const { error: uploadError } = await supabase.storage
+      .from('writeups')
+      .upload(storagePath, payload.file, {
+        contentType: payload.file.type || 'application/octet-stream',
+        upsert: false,
+      });
+    if (uploadError) throw uploadError;
+    uploadedPath = storagePath;
+    fileMeta = {
+      file_name: payload.file.name,
+      storage_path: storagePath,
+      mime_type: payload.file.type || 'application/octet-stream',
+      size_bytes: payload.file.size,
+    };
+  }
+
+  const { data, error } = await supabase.rpc('submit_writeup', {
+    p_challenge_id: payload.challengeId,
+    p_file_name: fileMeta.file_name,
+    p_storage_path: fileMeta.storage_path,
+    p_mime_type: fileMeta.mime_type,
+    p_size_bytes: fileMeta.size_bytes,
+    p_notes: payload.notes,
+  });
+
+  if (error) {
+    if (uploadedPath) {
+      await supabase.storage.from('writeups').remove([uploadedPath]);
+    }
+    throw error;
+  }
+
+  return data as { status: string; message: string };
+}
+
+export async function getWriteupDownloadUrl(storagePath: string, fileName?: string): Promise<string> {
+  const { data, error } = await supabase.storage
+    .from('writeups')
+    .createSignedUrl(storagePath, 120, fileName ? { download: fileName } : undefined);
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message || 'Unable to generate download link for this write-up.');
+  }
+  return data.signedUrl;
+}
+
+export async function fetchAdminWriteups(): Promise<AdminWriteupRow[]> {
+  const { data, error } = await supabase.rpc('admin_get_writeups');
+  if (error) throw error;
+  return ((data ?? []) as AdminWriteupRow[]).map((w) => ({
+    ...w,
+    challenge_points: Number(w.challenge_points),
+    flag_points_awarded: Number(w.flag_points_awarded),
+    writeup_points_possible: Number(w.writeup_points_possible),
+    size_bytes: Number(w.size_bytes),
+    points_awarded: Number(w.points_awarded),
+  }));
+}
+
+export async function adminReviewWriteup(
+  writeupId: string,
+  decision: 'approved' | 'rejected',
+  comment: string
+): Promise<{ status: string; points_awarded: number; message: string }> {
+  const { data, error } = await supabase.rpc('admin_review_writeup', {
+    p_writeup_id: writeupId,
+    p_decision: decision,
+    p_comment: comment,
+  });
+  if (error) throw error;
+  return data as { status: string; points_awarded: number; message: string };
 }

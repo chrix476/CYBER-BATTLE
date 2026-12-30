@@ -39,10 +39,13 @@ export function LeaderboardPage() {
 
     if (!isSupabaseConfigured) return;
 
-    // Real-time leaderboard refresh when new solves arrive
+    // Real-time leaderboard refresh when new solves or approved write-ups arrive
     const channel = supabase
       .channel('public:solves-leaderboard')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'solves' }, () => {
+        load();
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'challenge_writeups' }, () => {
         load();
       })
       .subscribe();

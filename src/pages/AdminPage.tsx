@@ -4,8 +4,10 @@ import {
   Archive,
   BarChart3,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
+  FileText,
   Flag,
   FolderKanban,
   KeyRound,
@@ -17,21 +19,31 @@ import {
   Trash2,
   Trophy,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import {
+  adminReviewWriteup,
   adminSetUserRole,
   fetchAdminFlagStatus,
   fetchAdminPlayers,
   fetchAdminStats,
   fetchAdminSubmissions,
+  fetchAdminWriteups,
   fetchAuthors,
   fetchCategories,
   fetchChallenges,
   fetchCompetitions,
+  getWriteupDownloadUrl,
 } from '@/lib/api';
-import { categorySchema, competitionSchema, difficultyBadgeClass, slugify } from '@/lib/validators';
+import {
+  categorySchema,
+  competitionSchema,
+  difficultyBadgeClass,
+  formatBytes,
+  slugify,
+} from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
 import { PageHeading } from '@/components/PageHeading';
 import { EmptyState } from '@/components/EmptyState';
@@ -40,6 +52,7 @@ import { AdminChallengeModal } from '@/components/admin/AdminChallengeModal';
 import type {
   AdminDashboardStats,
   AdminPlayerRow,
+  AdminWriteupRow,
   Category,
   Challenge,
   ChallengeAuthor,
@@ -47,9 +60,10 @@ import type {
   Competition,
   FlagStatusRow,
   SubmissionRecord,
+  WriteupStatus,
 } from '@/types/database';
 
-type Tab = 'overview' | 'challenges' | 'taxonomy' | 'competitions' | 'players' | 'submissions';
+type Tab = 'overview' | 'challenges' | 'writeups' | 'taxonomy' | 'competitions' | 'players' | 'submissions';
 
 export function AdminPage() {
   const { user } = useAuth();
@@ -64,6 +78,10 @@ export function AdminPage() {
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [players, setPlayers] = useState<AdminPlayerRow[]>([]);
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
+  const [writeups, setWriteups] = useState<AdminWriteupRow[]>([]);
+  const [writeupFilter, setWriteupFilter] = useState<'all' | WriteupStatus>('pending');
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
 
   // Modals & confirmations
   const [modalOpen, setModalOpen] = useState(false);
@@ -95,7 +113,7 @@ export function AdminPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, chs, flags, cats, auths, comps, pls, subs] = await Promise.all([
+      const [s, chs, flags, cats, auths, comps, pls, subs, wus] = await Promise.all([
         fetchAdminStats().catch(() => null),
         fetchChallenges({ includeUnpublished: true }).catch(() => []),
         fetchAdminFlagStatus().catch(() => new Map<string, FlagStatusRow>()),
@@ -104,6 +122,7 @@ export function AdminPage() {
         fetchCompetitions().catch(() => []),
         fetchAdminPlayers().catch(() => []),
         fetchAdminSubmissions(100).catch(() => []),
+        fetchAdminWriteups().catch(() => []),
       ]);
       setStats(s);
       setChallenges(chs);
@@ -113,6 +132,7 @@ export function AdminPage() {
       setCompetitions(comps);
       setPlayers(pls);
       setSubmissions(subs);
+      setWriteups(wus);
     } finally {
       setLoading(false);
     }
@@ -260,6 +280,34 @@ export function AdminPage() {
     });
   };
 
+  const handleReviewWriteup = async (wu: AdminWriteupRow, decision: 'approved' | 'rejected') => {
+    setReviewingId(wu.id);
+    try {
+      const comment = (reviewComments[wu.id] ?? wu.reviewer_comment ?? '').trim();
+      const res = await adminReviewWriteup(wu.id, decision, comment);
+      toast.success(res.message);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to review write-up.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleDownloadWriteup = async (wu: AdminWriteupRow) => {
+    if (!wu.storage_path) return;
+    try {
+      const url = await getWriteupDownloadUrl(wu.storage_path, wu.file_name);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to open write-up document.');
+    }
+  };
+
+  const pendingWriteupsCount = writeups.filter((w) => w.status === 'pending').length;
+  const filteredWriteups =
+    writeupFilter === 'all' ? writeups : writeups.filter((w) => w.status === writeupFilter);
+
   const filteredChallenges =
     statusFilter === 'all' ? challenges : challenges.filter((c) => c.status === statusFilter);
 
@@ -291,6 +339,11 @@ export function AdminPage() {
         {[
           { key: 'overview', label: 'Overview', Icon: BarChart3 },
           { key: 'challenges', label: `Challenges (${challenges.length})`, Icon: Flag },
+          {
+            key: 'writeups',
+            label: pendingWriteupsCount > 0 ? `Write-ups (${pendingWriteupsCount} pending)` : `Write-ups (${writeups.length})`,
+            Icon: FileText,
+          },
           { key: 'taxonomy', label: `Categories & Authors (${categories.length})`, Icon: Layers },
           { key: 'competitions', label: `Competitions (${competitions.length})`, Icon: FolderKanban },
           { key: 'players', label: `Players (${players.length})`, Icon: Users },
@@ -544,6 +597,199 @@ export function AdminPage() {
                     </tbody>
                   </table>
                 </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2.5: WRITE-UPS REVIEW */}
+          {tab === 'writeups' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div
+                className="panel"
+                style={{
+                  padding: '14px 20px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {(['pending', 'approved', 'rejected', 'all'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`btn small ${writeupFilter === st ? 'btn-primary' : 'btn-outline'}`}
+                      onClick={() => setWriteupFilter(st)}
+                    >
+                      {st === 'pending'
+                        ? `PENDING (${pendingWriteupsCount})`
+                        : st.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                <span className="mono text-muted" style={{ fontSize: 11 }}>
+                  50% flag + 50% validated write-up
+                </span>
+              </div>
+
+              {filteredWriteups.length === 0 ? (
+                <div className="panel">
+                  <EmptyState
+                    icon="inbox"
+                    title="No write-ups in this view"
+                    description="When players submit write-ups after capturing a flag, they will appear here for review."
+                  />
+                </div>
+              ) : (
+                filteredWriteups.map((wu) => (
+                  <div key={wu.id} className="panel">
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        marginBottom: 14,
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 16 }}>{wu.challenge_title}</strong>
+                          <span
+                            className={`badge ${
+                              wu.status === 'approved'
+                                ? 'badge-easy'
+                                : wu.status === 'rejected'
+                                ? 'badge-insane'
+                                : 'badge-medium'
+                            }`}
+                          >
+                            {wu.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="mono text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                          Player: <strong style={{ color: 'var(--foreground)' }}>{wu.username}</strong>
+                          {wu.email ? ` (${wu.email})` : ''} · Submitted{' '}
+                          {new Date(wu.submitted_at).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="mono" style={{ textAlign: 'right', fontSize: 11.5 }}>
+                        <div>
+                          Flag paid: <span className="text-primary">{wu.flag_points_awarded} pts</span>
+                        </div>
+                        <div>
+                          Write-up:{' '}
+                          <span className="text-secondary-accent">
+                            {wu.status === 'approved'
+                              ? `+${wu.points_awarded} pts ✓`
+                              : `${wu.writeup_points_possible} pts`}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {wu.storage_path && (
+                      <div
+                        className="row"
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: 6,
+                          border: '1px solid var(--border)',
+                          background: 'var(--background)',
+                          marginBottom: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <div className="mono" style={{ fontSize: 12.5 }}>
+                            {wu.file_name}
+                          </div>
+                          <div className="text-muted mono" style={{ fontSize: 10 }}>
+                            {formatBytes(wu.size_bytes)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-outline small"
+                          onClick={() => handleDownloadWriteup(wu)}
+                        >
+                          <Download size={14} /> Open / Download
+                        </button>
+                      </div>
+                    )}
+
+                    {wu.notes && (
+                      <div
+                        style={{
+                          background: 'var(--background)',
+                          border: '1px solid var(--border)',
+                          borderRadius: 6,
+                          padding: '10px 14px',
+                          fontSize: 12.5,
+                          lineHeight: 1.65,
+                          whiteSpace: 'pre-wrap',
+                          marginBottom: 14,
+                        }}
+                      >
+                        {wu.notes}
+                      </div>
+                    )}
+
+                    {wu.status !== 'approved' ? (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: 10,
+                          alignItems: 'center',
+                          paddingTop: 12,
+                          borderTop: '1px solid var(--border)',
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="search-input"
+                          style={{ flex: 1, minWidth: 220 }}
+                          placeholder="Optional feedback comment (visible to player)..."
+                          value={reviewComments[wu.id] ?? wu.reviewer_comment ?? ''}
+                          onChange={(e) =>
+                            setReviewComments((prev) => ({ ...prev, [wu.id]: e.target.value }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-danger small"
+                          disabled={reviewingId === wu.id}
+                          onClick={() => handleReviewWriteup(wu, 'rejected')}
+                        >
+                          <XCircle size={14} /> Décliner
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary small"
+                          disabled={reviewingId === wu.id}
+                          onClick={() => handleReviewWriteup(wu, 'approved')}
+                        >
+                          {reviewingId === wu.id ? (
+                            <span className="spinner" />
+                          ) : (
+                            <CheckCircle2 size={14} />
+                          )}
+                          Valider (+{wu.writeup_points_possible} pts)
+                        </button>
+                      </div>
+                    ) : (
+                      wu.reviewer_comment && (
+                        <div className="notice notice-success" style={{ margin: 0 }}>
+                          Feedback: {wu.reviewer_comment}
+                        </div>
+                      )
+                    )}
+                  </div>
+                ))
               )}
             </div>
           )}

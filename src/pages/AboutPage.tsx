@@ -15,8 +15,10 @@ export function AboutPage() {
         <h2>How it works</h2>
         <p>
           Explore published challenges, investigate their resources, and submit flags in the format{' '}
-          <code>UCAO{'{...}'}</code>. Every challenge awards fixed points once per player.
-          Rankings are ordered by total points in descending order (tie-breaker: earliest last solve).
+          <code>UCAO{'{...}'}</code>. Each challenge&apos;s points are split <strong>50% / 50%</strong>:
+          you immediately earn half of the points when your flag is accepted, and the remaining half
+          once an administrator validates your submitted write-up document. Rankings are ordered by
+          total points in descending order (tie-breaker: earliest last solve).
         </p>
 
         <h2>Play fair. Stay safe.</h2>

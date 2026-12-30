@@ -124,3 +124,31 @@ export function difficultyBadgeClass(difficulty: string): string {
 export function sanitizeFileName(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
 }
+
+export const MAX_WRITEUP_BYTES = 20 * 1024 * 1024; // 20 MB
+
+export const ALLOWED_WRITEUP_EXTENSIONS = new Set([
+  'pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'zip', 'png', 'jpg', 'jpeg', 'webp',
+]);
+
+export function validateWriteupFile(file: File): string | null {
+  if (file.size === 0) return `${file.name}: file is empty.`;
+  if (file.size > MAX_WRITEUP_BYTES) return `${file.name}: exceeds the 20 MB write-up limit.`;
+  const parts = file.name.toLowerCase().split('.');
+  const ext = parts.length > 1 ? parts[parts.length - 1] : '';
+  if (!ext || !ALLOWED_WRITEUP_EXTENSIONS.has(ext)) {
+    return `Unsupported file type (.${ext || 'unknown'}). Allowed: PDF, DOCX, DOC, ODT, MD, TXT, ZIP, PNG, JPG.`;
+  }
+  return null;
+}
+
+export function splitChallengePoints(totalPoints: number): {
+  flagPoints: number;
+  writeupPoints: number;
+} {
+  const flagPoints = Math.ceil(totalPoints / 2);
+  return {
+    flagPoints,
+    writeupPoints: Math.max(0, totalPoints - flagPoints),
+  };
+}

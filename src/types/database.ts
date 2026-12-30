@@ -216,3 +216,46 @@ export interface AdminPlayerRow {
   submissions_count: number;
   created_at: string;
 }
+
+export type WriteupStatus = 'pending' | 'approved' | 'rejected';
+
+export interface ChallengeWriteup {
+  id: string;
+  user_id: string;
+  challenge_id: string;
+  competition_id: string;
+  file_name: string;
+  storage_path: string;
+  mime_type: string;
+  size_bytes: number;
+  notes: string;
+  status: WriteupStatus;
+  points_awarded: number;
+  reviewer_comment: string;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  submitted_at: string;
+  updated_at: string;
+}
+
+export interface AdminWriteupRow {
+  id: string;
+  user_id: string;
+  username: string;
+  email: string | null;
+  challenge_id: string;
+  challenge_title: string;
+  challenge_points: number;
+  flag_points_awarded: number;
+  writeup_points_possible: number;
+  file_name: string;
+  storage_path: string;
+  mime_type: string;
+  size_bytes: number;
+  notes: string;
+  status: WriteupStatus;
+  points_awarded: number;
+  reviewer_comment: string;
+  submitted_at: string;
+  reviewed_at: string | null;
+}

@@ -4,16 +4,23 @@ import { KeyRound, Shield, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
-import { fetchLeaderboard, fetchUserSolves, updateOwnProfile, uploadAvatar } from '@/lib/api';
+import {
+  fetchLeaderboard,
+  fetchUserSolves,
+  fetchUserWriteups,
+  updateOwnProfile,
+  uploadAvatar,
+} from '@/lib/api';
 import { profileSchema } from '@/lib/validators';
 import { PageHeading } from '@/components/PageHeading';
 import { EmptyState } from '@/components/EmptyState';
 import { Avatar } from '@/components/Avatar';
-import type { SolveRecord } from '@/types/database';
+import type { ChallengeWriteup, SolveRecord } from '@/types/database';
 
 export function ProfilePage() {
   const { user, profile, isAdmin, refreshProfile } = useAuth();
   const [solves, setSolves] = useState<SolveRecord[]>([]);
+  const [writeups, setWriteups] = useState<ChallengeWriteup[]>([]);
   const [rank, setRank] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -43,9 +50,11 @@ export function ProfilePage() {
     if (!user) return;
     Promise.all([
       fetchUserSolves(user.id).catch(() => []),
+      fetchUserWriteups(user.id).catch(() => []),
       fetchLeaderboard().catch(() => []),
-    ]).then(([s, board]) => {
+    ]).then(([s, wus, board]) => {
       setSolves(s);
+      setWriteups(wus);
       const entry = board.find((b) => b.user_id === user.id);
       setRank(entry?.rank ?? null);
     });
@@ -161,7 +170,12 @@ export function ProfilePage() {
     }
   };
 
-  const totalPoints = solves.reduce((acc, s) => acc + s.points_awarded, 0);
+  const flagPointsTotal = solves.reduce((acc, s) => acc + s.points_awarded, 0);
+  const writeupMap = new Map(writeups.map((w) => [w.challenge_id, w]));
+  const writeupPointsTotal = writeups
+    .filter((w) => w.status === 'approved')
+    .reduce((acc, w) => acc + w.points_awarded, 0);
+  const totalPoints = flagPointsTotal + writeupPointsTotal;
 
   return (
     <main className="shell page-main">
@@ -314,6 +328,14 @@ export function ProfilePage() {
               <strong className="text-primary mono">{totalPoints}</strong>
             </div>
             <div className="row">
+              <span className="text-muted">Flag points</span>
+              <span className="mono">{flagPointsTotal}</span>
+            </div>
+            <div className="row">
+              <span className="text-muted">Write-up points</span>
+              <span className="mono text-secondary-accent">{writeupPointsTotal}</span>
+            </div>
+            <div className="row">
               <span>Challenges solved</span>
               <strong className="mono">{solves.length}</strong>
             </div>
@@ -342,19 +364,40 @@ export function ProfilePage() {
               />
             ) : (
               <div>
-                {solves.slice(0, 20).map((s) => (
-                  <Link key={s.id} to={`/challenge/${s.challenge_id}`} className="row">
-                    <div>
-                      <div style={{ fontWeight: 500 }}>{s.challenge?.title ?? 'Challenge'}</div>
-                      <div className="text-muted mono" style={{ fontSize: 10 }}>
-                        {new Date(s.solved_at).toLocaleString()}
+                {solves.slice(0, 20).map((s) => {
+                  const wu = writeupMap.get(s.challenge_id);
+                  const wuBonus = wu?.status === 'approved' ? wu.points_awarded : 0;
+                  return (
+                    <Link key={s.id} to={`/challenge/${s.challenge_id}`} className="row">
+                      <div>
+                        <div style={{ fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span>{s.challenge?.title ?? 'Challenge'}</span>
+                          {wu ? (
+                            <span
+                              className={`badge ${
+                                wu.status === 'approved'
+                                  ? 'badge-easy'
+                                  : wu.status === 'rejected'
+                                  ? 'badge-insane'
+                                  : 'badge-medium'
+                              }`}
+                            >
+                              WU: {wu.status.toUpperCase()}
+                            </span>
+                          ) : (
+                            <span className="badge badge-muted">NO WRITE-UP</span>
+                          )}
+                        </div>
+                        <div className="text-muted mono" style={{ fontSize: 10, marginTop: 2 }}>
+                          {new Date(s.solved_at).toLocaleString()}
+                        </div>
                       </div>
-                    </div>
-                    <span className="mono text-primary" style={{ fontWeight: 600 }}>
-                      +{s.points_awarded}
-                    </span>
-                  </Link>
-                ))}
+                      <span className="mono text-primary" style={{ fontWeight: 600 }}>
+                        +{s.points_awarded + wuBonus}
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </div>
