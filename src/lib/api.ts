@@ -15,6 +15,7 @@ import type {
   FlagStatusRow,
   FlagSubmitResult,
   LeaderboardEntry,
+  PublicPlayerProfile,
   PublicStats,
   ScoreTimelineSeries,
   SolveRecord,
@@ -183,6 +184,37 @@ export async function fetchLeaderboard(competitionId?: string): Promise<Leaderbo
     total_points: Number(row.total_points),
     solves_count: Number(row.solves_count),
   }));
+}
+
+export async function fetchPublicPlayers(): Promise<string[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase.rpc('get_public_players');
+  if (error) throw error;
+  return ((data ?? []) as Array<{ username: string }>).map((row) => row.username);
+}
+
+export async function fetchPublicPlayerProfile(
+  username: string
+): Promise<PublicPlayerProfile | null> {
+  if (!isSupabaseConfigured) return null;
+  const { data, error } = await supabase.rpc('get_public_player_profile', {
+    p_username: username.trim(),
+  });
+  if (error) throw error;
+  const rows = (data ?? []) as Array<{
+    username: string;
+    total_points: number;
+    solves_count: number;
+    rank: number | null;
+  }>;
+  if (rows.length === 0) return null;
+  const row = rows[0];
+  return {
+    username: row.username,
+    total_points: Number(row.total_points),
+    solves_count: Number(row.solves_count),
+    rank: row.rank === null || row.rank === undefined ? null : Number(row.rank),
+  };
 }
 
 export async function fetchScoreTimeline(

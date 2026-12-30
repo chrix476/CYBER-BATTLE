@@ -141,6 +141,13 @@ export interface LeaderboardEntry {
   last_solve_at: string | null;
 }
 
+export interface PublicPlayerProfile {
+  username: string;
+  total_points: number;
+  solves_count: number;
+  rank: number | null;
+}
+
 export interface ScoreTimelinePoint {
   time: string;
   timestamp: number;

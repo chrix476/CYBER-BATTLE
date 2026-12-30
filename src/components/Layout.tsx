@@ -51,6 +51,11 @@ export function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/leaderboard" onClick={closeMenu}>
               Leaderboard
             </NavLink>
+            {user && (
+              <NavLink to="/players" onClick={closeMenu}>
+                Players
+              </NavLink>
+            )}
             <NavLink to="/about" onClick={closeMenu}>
               About
             </NavLink>

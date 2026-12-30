@@ -7,6 +7,8 @@ import { LandingPage } from '@/pages/LandingPage';
 import { ChallengesPage } from '@/pages/ChallengesPage';
 import { ChallengeDetailPage } from '@/pages/ChallengeDetailPage';
 import { LeaderboardPage } from '@/pages/LeaderboardPage';
+import { PlayersPage } from '@/pages/PlayersPage';
+import { PlayerProfilePage } from '@/pages/PlayerProfilePage';
 import { AboutPage } from '@/pages/AboutPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { RegisterPage } from '@/pages/RegisterPage';
@@ -25,6 +27,22 @@ export function App() {
             <Route path="/challenges" element={<ChallengesPage />} />
             <Route path="/challenge/:id" element={<ChallengeDetailPage />} />
             <Route path="/leaderboard" element={<LeaderboardPage />} />
+            <Route
+              path="/players"
+              element={
+                <ProtectedRoute>
+                  <PlayersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/players/:username"
+              element={
+                <ProtectedRoute>
+                  <PlayerProfilePage />
+                </ProtectedRoute>
+              }
+            />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
