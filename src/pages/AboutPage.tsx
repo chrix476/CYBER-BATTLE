@@ -17,7 +17,7 @@ export function AboutPage() {
           Explore published challenges, investigate their resources, and submit flags in the format{' '}
           <code>UCAO{'{...}'}</code>. Each challenge&apos;s points are split <strong>50% / 50%</strong>:
           you immediately earn half of the points when your flag is accepted, and the remaining half
-          once an administrator validates your submitted write-up document. Rankings are ordered by
+          once an administrator validates your Notion write-up link. Rankings are ordered by
           total points in descending order (tie-breaker: earliest last solve).
         </p>
 

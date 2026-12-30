@@ -10,13 +10,13 @@ import {
   ChevronUp,
   Clock,
   Download,
+  ExternalLink,
   FileArchive,
   FileText,
   Flag,
   Lightbulb,
   Lock,
   Terminal,
-  Upload,
   User as UserIcon,
   XCircle,
 } from 'lucide-react';
@@ -25,7 +25,6 @@ import {
   fetchChallengeById,
   fetchOwnWriteup,
   getChallengeFileDownloadUrl,
-  getWriteupDownloadUrl,
   submitFlag,
   submitWriteup,
 } from '@/lib/api';
@@ -34,7 +33,7 @@ import {
   flagSchema,
   formatBytes,
   splitChallengePoints,
-  validateWriteupFile,
+  validateNotionUrl,
 } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Challenge, ChallengeFile, ChallengeWriteup, FlagSubmitResult } from '@/types/database';
@@ -54,10 +53,9 @@ export function ChallengeDetailPage() {
 
   // Write-up submission state
   const [writeup, setWriteup] = useState<ChallengeWriteup | null>(null);
-  const [writeupFile, setWriteupFile] = useState<File | null>(null);
+  const [writeupUrl, setWriteupUrl] = useState('');
   const [writeupNotes, setWriteupNotes] = useState('');
   const [submittingWriteup, setSubmittingWriteup] = useState(false);
-  const [downloadingWriteup, setDownloadingWriteup] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -72,6 +70,7 @@ export function ChallengeDetailPage() {
         if (!active) return;
         setChallenge(ch);
         setWriteup(wu);
+        setWriteupUrl(wu?.writeup_url ?? '');
         setWriteupNotes(wu?.notes ?? '');
       })
       .catch((err) => {
@@ -128,56 +127,29 @@ export function ChallengeDetailPage() {
   const handleWriteupSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!user || !challenge) return;
-    if (!writeupFile && !writeup?.storage_path && !writeupNotes.trim()) {
-      toast.error('Please attach a write-up document or add notes.');
+    const urlError = validateNotionUrl(writeupUrl);
+    if (urlError) {
+      toast.error(urlError);
       return;
-    }
-    if (writeupFile) {
-      const errMsg = validateWriteupFile(writeupFile);
-      if (errMsg) {
-        toast.error(errMsg);
-        return;
-      }
     }
 
     setSubmittingWriteup(true);
     try {
       const res = await submitWriteup({
-        userId: user.id,
         challengeId: challenge.id,
-        file: writeupFile,
+        writeupUrl: writeupUrl.trim(),
         notes: writeupNotes,
-        existingFile:
-          !writeupFile && writeup?.storage_path
-            ? {
-                file_name: writeup.file_name,
-                storage_path: writeup.storage_path,
-                mime_type: writeup.mime_type,
-                size_bytes: writeup.size_bytes,
-              }
-            : undefined,
       });
       toast.success(res.message);
-      setWriteupFile(null);
       const refreshed = await fetchOwnWriteup(user.id, challenge.id);
       setWriteup(refreshed);
+      if (refreshed) {
+        setWriteupUrl(refreshed.writeup_url);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to submit write-up.');
     } finally {
       setSubmittingWriteup(false);
-    }
-  };
-
-  const handleDownloadOwnWriteup = async () => {
-    if (!writeup?.storage_path) return;
-    setDownloadingWriteup(true);
-    try {
-      const url = await getWriteupDownloadUrl(writeup.storage_path, writeup.file_name);
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Download failed.');
-    } finally {
-      setDownloadingWriteup(false);
     }
   };
 
@@ -629,7 +601,7 @@ export function ChallengeDetailPage() {
                         </div>
                       )}
 
-                      {writeup?.storage_path && (
+                      {writeup?.writeup_url && (
                         <div
                           className="row"
                           style={{
@@ -640,70 +612,44 @@ export function ChallengeDetailPage() {
                             background: 'var(--background)',
                           }}
                         >
-                          <div style={{ minWidth: 0 }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="text-muted mono" style={{ fontSize: 9.5, marginBottom: 2 }}>
+                              SUBMITTED NOTION LINK
+                            </div>
                             <div
                               className="mono"
                               style={{ fontSize: 11.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                             >
-                              {writeup.file_name}
-                            </div>
-                            <div className="text-muted mono" style={{ fontSize: 10 }}>
-                              {formatBytes(writeup.size_bytes)}
+                              {writeup.writeup_url}
                             </div>
                           </div>
-                          <button
-                            type="button"
+                          <a
+                            href={writeup.writeup_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
                             className="btn btn-outline small"
-                            disabled={downloadingWriteup}
-                            onClick={handleDownloadOwnWriteup}
+                            title="Open Notion page"
                           >
-                            <Download size={13} />
-                          </button>
+                            <ExternalLink size={13} />
+                          </a>
                         </div>
                       )}
 
                       {writeup?.status !== 'approved' && (
                         <form onSubmit={handleWriteupSubmit}>
                           <div className="field">
-                            <label htmlFor="writeup-file">Write-up document (PDF, DOCX, MD, TXT, ZIP, image)</label>
-                            <label
-                              htmlFor="writeup-file"
-                              className="btn btn-outline small"
-                              style={{ width: '100%', cursor: 'pointer', justifyContent: 'flex-start' }}
-                            >
-                              <Upload size={14} />
-                              <span
-                                style={{
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {writeupFile
-                                  ? `${writeupFile.name} (${formatBytes(writeupFile.size)})`
-                                  : writeup?.file_name
-                                  ? 'Replace document...'
-                                  : 'Choose file (max 20 MB)...'}
-                              </span>
-                            </label>
+                            <label htmlFor="writeup-url">Notion write-up link *</label>
                             <input
-                              id="writeup-file"
-                              type="file"
-                              accept=".pdf,.doc,.docx,.odt,.rtf,.txt,.md,.zip,.png,.jpg,.jpeg,.webp"
-                              style={{ display: 'none' }}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0] ?? null;
-                                if (file) {
-                                  const errMsg = validateWriteupFile(file);
-                                  if (errMsg) {
-                                    toast.error(errMsg);
-                                    e.target.value = '';
-                                    return;
-                                  }
-                                }
-                                setWriteupFile(file);
-                              }}
+                              id="writeup-url"
+                              type="url"
+                              required
+                              className="mono"
+                              maxLength={1000}
+                              placeholder="https://www.notion.so/..."
+                              value={writeupUrl}
+                              onChange={(e) => setWriteupUrl(e.target.value)}
                             />
+                            <small>Make sure your Notion page is set to &ldquo;Share to web&rdquo; so admins can read it.</small>
                           </div>
 
                           <div className="field">
@@ -712,7 +658,7 @@ export function ChallengeDetailPage() {
                               id="writeup-notes"
                               style={{ minHeight: 74, fontSize: 12.5 }}
                               maxLength={4000}
-                              placeholder="Briefly explain your approach or paste a short write-up..."
+                              placeholder="Optional short note for the reviewers..."
                               value={writeupNotes}
                               onChange={(e) => setWriteupNotes(e.target.value)}
                             />
@@ -726,10 +672,10 @@ export function ChallengeDetailPage() {
                           >
                             {submittingWriteup && <span className="spinner" />}
                             {writeup?.status === 'pending'
-                              ? 'UPDATE WRITE-UP'
+                              ? 'UPDATE NOTION LINK'
                               : writeup?.status === 'rejected'
-                              ? 'RESUBMIT WRITE-UP'
-                              : 'SUBMIT WRITE-UP'}
+                              ? 'RESUBMIT NOTION LINK'
+                              : 'SUBMIT WRITE-UP LINK'}
                           </button>
                         </form>
                       )}

@@ -4,7 +4,7 @@ import {
   Archive,
   BarChart3,
   CheckCircle2,
-  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
@@ -35,13 +35,11 @@ import {
   fetchCategories,
   fetchChallenges,
   fetchCompetitions,
-  getWriteupDownloadUrl,
 } from '@/lib/api';
 import {
   categorySchema,
   competitionSchema,
   difficultyBadgeClass,
-  formatBytes,
   slugify,
 } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
@@ -291,16 +289,6 @@ export function AdminPage() {
       toast.error(err instanceof Error ? err.message : 'Unable to review write-up.');
     } finally {
       setReviewingId(null);
-    }
-  };
-
-  const handleDownloadWriteup = async (wu: AdminWriteupRow) => {
-    if (!wu.storage_path) return;
-    try {
-      const url = await getWriteupDownloadUrl(wu.storage_path, wu.file_name);
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Unable to open write-up document.');
     }
   };
 
@@ -691,7 +679,7 @@ export function AdminPage() {
                       </div>
                     </div>
 
-                    {wu.storage_path && (
+                    {wu.writeup_url && (
                       <div
                         className="row"
                         style={{
@@ -703,21 +691,33 @@ export function AdminPage() {
                           flexWrap: 'wrap',
                         }}
                       >
-                        <div>
-                          <div className="mono" style={{ fontSize: 12.5 }}>
-                            {wu.file_name}
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="text-muted mono" style={{ fontSize: 9.5, marginBottom: 2 }}>
+                            NOTION WRITE-UP LINK
                           </div>
-                          <div className="text-muted mono" style={{ fontSize: 10 }}>
-                            {formatBytes(wu.size_bytes)}
-                          </div>
+                          <a
+                            href={wu.writeup_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mono text-primary"
+                            style={{
+                              fontSize: 12.5,
+                              wordBreak: 'break-all',
+                              textDecoration: 'underline',
+                              textUnderlineOffset: 3,
+                            }}
+                          >
+                            {wu.writeup_url}
+                          </a>
                         </div>
-                        <button
-                          type="button"
+                        <a
+                          href={wu.writeup_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="btn btn-outline small"
-                          onClick={() => handleDownloadWriteup(wu)}
                         >
-                          <Download size={14} /> Open / Download
-                        </button>
+                          <ExternalLink size={14} /> Open Notion
+                        </a>
                       </div>
                     )}
 

@@ -224,10 +224,7 @@ export interface ChallengeWriteup {
   user_id: string;
   challenge_id: string;
   competition_id: string;
-  file_name: string;
-  storage_path: string;
-  mime_type: string;
-  size_bytes: number;
+  writeup_url: string;
   notes: string;
   status: WriteupStatus;
   points_awarded: number;
@@ -248,10 +245,7 @@ export interface AdminWriteupRow {
   challenge_points: number;
   flag_points_awarded: number;
   writeup_points_possible: number;
-  file_name: string;
-  storage_path: string;
-  mime_type: string;
-  size_bytes: number;
+  writeup_url: string;
   notes: string;
   status: WriteupStatus;
   points_awarded: number;

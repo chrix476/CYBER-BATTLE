@@ -1,12 +1,13 @@
 -- ============================================================================
--- Migration 004: 50/50 Split Scoring (50% Flag + 50% Approved Write-up)
+-- Migration 004: 50/50 Split Scoring (50% Flag + 50% Approved Notion Write-up)
 -- - Flag submission immediately awards ceil(challenge.points / 2)
--- - Write-up submission goes to private bucket `writeups` for admin review
--- - Admin approves ("Valider") -> awards remaining floor(challenge.points / 2)
--- - Admin declines ("Décliner") -> feedback shown, player can resubmit
+-- - Player submits a public Notion link for their write-up
+-- - Admin clicks "Valider" -> awards remaining floor(challenge.points / 2)
+-- - Admin clicks "Décliner" -> feedback shown, player can resubmit link
+-- (Idempotent: safe to run whether or not an earlier version of 004 ran.)
 -- ============================================================================
 
--- 1. Helper: split challenge points cleanly (flag + writeup always == total)
+-- 1. Helpers: split challenge points cleanly (flag + writeup always == total)
 CREATE OR REPLACE FUNCTION public.get_flag_points(p_total integer)
 RETURNS integer
 LANGUAGE sql
@@ -35,10 +36,7 @@ CREATE TABLE IF NOT EXISTS public.challenge_writeups (
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   challenge_id uuid NOT NULL REFERENCES public.challenges(id) ON DELETE CASCADE,
   competition_id uuid NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
-  file_name text NOT NULL DEFAULT '' CHECK (char_length(file_name) <= 255),
-  storage_path text NOT NULL DEFAULT '' CHECK (char_length(storage_path) <= 500),
-  mime_type text NOT NULL DEFAULT 'application/octet-stream',
-  size_bytes bigint NOT NULL DEFAULT 0 CHECK (size_bytes >= 0 AND size_bytes <= 20971520), -- 20 MB max
+  writeup_url text NOT NULL DEFAULT '' CHECK (char_length(writeup_url) <= 1000),
   notes text NOT NULL DEFAULT '' CHECK (char_length(notes) <= 4000),
   status public.writeup_status NOT NULL DEFAULT 'pending',
   points_awarded integer NOT NULL DEFAULT 0 CHECK (points_awarded >= 0),
@@ -49,6 +47,10 @@ CREATE TABLE IF NOT EXISTS public.challenge_writeups (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (user_id, challenge_id)
 );
+
+-- If an older version of challenge_writeups existed with file columns, add writeup_url safely
+ALTER TABLE public.challenge_writeups
+  ADD COLUMN IF NOT EXISTS writeup_url text NOT NULL DEFAULT '';
 
 CREATE INDEX IF NOT EXISTS idx_writeups_challenge ON public.challenge_writeups(challenge_id);
 CREATE INDEX IF NOT EXISTS idx_writeups_status ON public.challenge_writeups(status, submitted_at DESC);
@@ -68,47 +70,7 @@ CREATE POLICY "writeups_select_own_or_admin" ON public.challenge_writeups
   FOR SELECT TO authenticated
   USING ((select auth.uid()) = user_id OR public.is_admin());
 
--- 3. Private Storage Bucket `writeups` (max 20 MB per file)
-INSERT INTO storage.buckets (id, name, public, file_size_limit)
-VALUES ('writeups', 'writeups', false, 20971520)
-ON CONFLICT (id) DO NOTHING;
-
-DROP POLICY IF EXISTS "writeups_bucket_user_insert" ON storage.objects;
-CREATE POLICY "writeups_bucket_user_insert" ON storage.objects
-  FOR INSERT TO authenticated
-  WITH CHECK (
-    bucket_id = 'writeups'
-    AND (select auth.uid())::text = (storage.foldername(name))[1]
-  );
-
-DROP POLICY IF EXISTS "writeups_bucket_user_update" ON storage.objects;
-CREATE POLICY "writeups_bucket_user_update" ON storage.objects
-  FOR UPDATE TO authenticated
-  USING (
-    bucket_id = 'writeups'
-    AND (select auth.uid())::text = (storage.foldername(name))[1]
-  );
-
-DROP POLICY IF EXISTS "writeups_bucket_user_delete" ON storage.objects;
-CREATE POLICY "writeups_bucket_user_delete" ON storage.objects
-  FOR DELETE TO authenticated
-  USING (
-    bucket_id = 'writeups'
-    AND (select auth.uid())::text = (storage.foldername(name))[1]
-  );
-
-DROP POLICY IF EXISTS "writeups_bucket_read_own_or_admin" ON storage.objects;
-CREATE POLICY "writeups_bucket_read_own_or_admin" ON storage.objects
-  FOR SELECT TO authenticated
-  USING (
-    bucket_id = 'writeups'
-    AND (
-      public.is_admin()
-      OR (select auth.uid())::text = (storage.foldername(name))[1]
-    )
-  );
-
--- 4. Update submit_flag() to award 50% (ceil) for the flag immediately
+-- 3. Update submit_flag() to award 50% (ceil) for the flag immediately
 CREATE OR REPLACE FUNCTION public.submit_flag(
   p_challenge_id uuid,
   p_flag text
@@ -172,7 +134,7 @@ BEGIN
     RETURN jsonb_build_object(
       'status', 'already_solved',
       'points', 0,
-      'message', 'Flag already accepted! Submit your write-up below to claim the remaining points.'
+      'message', 'Flag already accepted! Submit your Notion write-up link below to claim the remaining points.'
     );
   END IF;
 
@@ -244,7 +206,7 @@ BEGIN
       'status', 'correct',
       'points', v_flag_points,
       'message', format(
-        'Flag accepted! +%s/%s pts awarded. Submit your write-up to earn the remaining %s pts after admin review.',
+        'Flag accepted! +%s/%s pts awarded. Submit your Notion write-up link to earn the remaining %s pts after admin review.',
         v_flag_points, v_challenge.points, v_writeup_points
       )
     );
@@ -261,13 +223,13 @@ BEGIN
 END;
 $$;
 
--- 5. Player RPC: Submit or resubmit a write-up (only after solving the flag)
+-- 4. Player RPC: Submit or resubmit a Notion write-up link (only after solving the flag)
+DROP FUNCTION IF EXISTS public.submit_writeup(uuid, text, text, text, bigint, text);
+DROP FUNCTION IF EXISTS public.submit_writeup(uuid, text, text);
+
 CREATE OR REPLACE FUNCTION public.submit_writeup(
   p_challenge_id uuid,
-  p_file_name text,
-  p_storage_path text,
-  p_mime_type text,
-  p_size_bytes bigint,
+  p_writeup_url text,
   p_notes text DEFAULT ''
 )
 RETURNS jsonb
@@ -278,6 +240,7 @@ AS $$
 DECLARE
   v_user_id uuid;
   v_comp_id uuid;
+  v_clean_url text;
   v_existing public.challenge_writeups%ROWTYPE;
 BEGIN
   v_user_id := (select auth.uid());
@@ -291,20 +254,17 @@ BEGIN
   WHERE s.user_id = v_user_id AND s.challenge_id = p_challenge_id;
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'You must submit the correct flag before uploading your write-up.';
+    RAISE EXCEPTION 'You must submit the correct flag before submitting your write-up link.';
   END IF;
 
-  IF (coalesce(trim(p_storage_path), '') = '' AND coalesce(trim(p_notes), '') = '') THEN
-    RAISE EXCEPTION 'Please attach a write-up document or write your explanation.';
+  v_clean_url := trim(coalesce(p_writeup_url, ''));
+  IF char_length(v_clean_url) = 0 OR char_length(v_clean_url) > 1000 THEN
+    RAISE EXCEPTION 'Please provide a valid Notion link (max 1000 characters).';
   END IF;
 
-  -- Verify storage_path belongs to caller's own folder
-  IF coalesce(trim(p_storage_path), '') <> '' AND split_part(p_storage_path, '/', 1) <> v_user_id::text THEN
-    RAISE EXCEPTION 'Invalid write-up storage path.';
-  END IF;
-
-  IF coalesce(p_size_bytes, 0) < 0 OR coalesce(p_size_bytes, 0) > 20971520 THEN
-    RAISE EXCEPTION 'Write-up file exceeds the 20 MB limit.';
+  -- Enforce HTTPS Notion URL (prevents javascript: XSS or arbitrary phishing links)
+  IF v_clean_url !~* '^https://([a-z0-9-]+\.)?notion\.(so|site)/' THEN
+    RAISE EXCEPTION 'Please provide a valid Notion URL (https://www.notion.so/... or https://xxx.notion.site/...).';
   END IF;
 
   SELECT * INTO v_existing
@@ -318,23 +278,17 @@ BEGIN
 
   INSERT INTO public.challenge_writeups (
     user_id, challenge_id, competition_id,
-    file_name, storage_path, mime_type, size_bytes, notes,
+    writeup_url, notes,
     status, points_awarded, reviewer_comment, reviewed_by, reviewed_at, submitted_at
   )
   VALUES (
     v_user_id, p_challenge_id, v_comp_id,
-    left(coalesce(trim(p_file_name), ''), 255),
-    left(coalesce(trim(p_storage_path), ''), 500),
-    left(coalesce(trim(p_mime_type), 'application/octet-stream'), 120),
-    coalesce(p_size_bytes, 0),
+    v_clean_url,
     left(coalesce(trim(p_notes), ''), 4000),
     'pending', 0, '', NULL, NULL, now()
   )
   ON CONFLICT (user_id, challenge_id) DO UPDATE
-  SET file_name = EXCLUDED.file_name,
-      storage_path = EXCLUDED.storage_path,
-      mime_type = EXCLUDED.mime_type,
-      size_bytes = EXCLUDED.size_bytes,
+  SET writeup_url = EXCLUDED.writeup_url,
       notes = EXCLUDED.notes,
       status = 'pending',
       reviewer_comment = '',
@@ -343,11 +297,15 @@ BEGIN
       submitted_at = now(),
       updated_at = now();
 
-  RETURN jsonb_build_object('ok', true, 'status', 'pending', 'message', 'Write-up submitted! An administrator will review it shortly.');
+  RETURN jsonb_build_object(
+    'ok', true,
+    'status', 'pending',
+    'message', 'Notion write-up submitted! An administrator will review it shortly.'
+  );
 END;
 $$;
 
--- 6. Admin RPC: Approve ("Valider") or Decline ("Décliner") a write-up
+-- 5. Admin RPC: Approve ("Valider") or Decline ("Décliner") a write-up
 CREATE OR REPLACE FUNCTION public.admin_review_writeup(
   p_writeup_id uuid,
   p_decision text,
@@ -397,7 +355,6 @@ BEGIN
     FROM public.challenges
     WHERE id = v_wu.challenge_id;
 
-    -- Compute remaining points safely (total - already awarded flag points)
     SELECT greatest(
       0,
       v_challenge_points - coalesce(
@@ -442,13 +399,14 @@ BEGIN
       'ok', true,
       'status', 'rejected',
       'points_awarded', 0,
-      'message', 'Write-up declined. The player can resubmit an updated document.'
+      'message', 'Write-up declined. The player can resubmit an updated Notion link.'
     );
   END IF;
 END;
 $$;
 
--- 7. Admin RPC: List all write-ups with player & challenge details
+-- 6. Admin RPC: List all write-ups with player & challenge details
+DROP FUNCTION IF EXISTS public.admin_get_writeups();
 CREATE OR REPLACE FUNCTION public.admin_get_writeups()
 RETURNS TABLE(
   id uuid,
@@ -460,10 +418,7 @@ RETURNS TABLE(
   challenge_points integer,
   flag_points_awarded integer,
   writeup_points_possible integer,
-  file_name text,
-  storage_path text,
-  mime_type text,
-  size_bytes bigint,
+  writeup_url text,
   notes text,
   status public.writeup_status,
   points_awarded integer,
@@ -491,10 +446,7 @@ BEGIN
     ch.points AS challenge_points,
     coalesce(s.points_awarded, 0)::integer AS flag_points_awarded,
     greatest(0, ch.points - coalesce(s.points_awarded, public.get_flag_points(ch.points)))::integer AS writeup_points_possible,
-    w.file_name,
-    w.storage_path,
-    w.mime_type,
-    w.size_bytes,
+    w.writeup_url,
     w.notes,
     w.status,
     w.points_awarded,
@@ -511,7 +463,7 @@ BEGIN
 END;
 $$;
 
--- 8. Update get_leaderboard() to sum BOTH flag points AND approved write-up points
+-- 7. Update get_leaderboard() to sum BOTH flag points AND approved write-up points
 CREATE OR REPLACE FUNCTION public.get_leaderboard(p_competition_id uuid DEFAULT NULL)
 RETURNS TABLE(
   rank bigint,
@@ -579,7 +531,7 @@ AS $$
   ORDER BY rank ASC;
 $$;
 
--- 9. Update get_score_timeline() to include BOTH flag solves AND approved write-ups
+-- 8. Update get_score_timeline() to include BOTH flag solves AND approved write-ups
 CREATE OR REPLACE FUNCTION public.get_score_timeline(
   p_competition_id uuid DEFAULT NULL,
   p_top_n integer DEFAULT 10
@@ -632,7 +584,7 @@ AS $$
   ORDER BY e.event_at ASC, e.event_id ASC;
 $$;
 
--- 10. Update admin_get_players() to include approved write-up points & pending write-up count
+-- 9. Update admin_get_players() to include approved write-up points
 DROP FUNCTION IF EXISTS public.admin_get_players();
 CREATE OR REPLACE FUNCTION public.admin_get_players()
 RETURNS TABLE(
@@ -677,14 +629,14 @@ BEGIN
 END;
 $$;
 
--- 11. Tight EXECUTE grants
-REVOKE EXECUTE ON FUNCTION public.submit_writeup(uuid, text, text, text, bigint, text) FROM PUBLIC, anon;
+-- 10. Tight EXECUTE grants
+REVOKE EXECUTE ON FUNCTION public.submit_writeup(uuid, text, text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.admin_review_writeup(uuid, text, text) FROM PUBLIC, anon;
 REVOKE EXECUTE ON FUNCTION public.admin_get_writeups() FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION public.get_flag_points(integer) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_writeup_points(integer) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.submit_writeup(uuid, text, text, text, bigint, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.submit_writeup(uuid, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_review_writeup(uuid, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_writeups() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_leaderboard(uuid) TO anon, authenticated;
