@@ -32,6 +32,7 @@ import {
   difficultyBadgeClass,
   flagSchema,
   formatBytes,
+  normalizeNotionUrl,
   splitChallengePoints,
   validateNotionUrl,
 } from '@/lib/validators';
@@ -127,7 +128,8 @@ export function ChallengeDetailPage() {
   const handleWriteupSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!user || !challenge) return;
-    const urlError = validateNotionUrl(writeupUrl);
+    const normalizedUrl = normalizeNotionUrl(writeupUrl);
+    const urlError = validateNotionUrl(normalizedUrl);
     if (urlError) {
       toast.error(urlError);
       return;
@@ -137,7 +139,7 @@ export function ChallengeDetailPage() {
     try {
       const res = await submitWriteup({
         challengeId: challenge.id,
-        writeupUrl: writeupUrl.trim(),
+        writeupUrl: normalizedUrl,
         notes: writeupNotes,
       });
       toast.success(res.message);
@@ -641,15 +643,16 @@ export function ChallengeDetailPage() {
                             <label htmlFor="writeup-url">Notion write-up link *</label>
                             <input
                               id="writeup-url"
-                              type="url"
+                              type="text"
+                              inputMode="url"
                               required
                               className="mono"
                               maxLength={1000}
-                              placeholder="https://www.notion.so/..."
+                              placeholder="https://notion.so/... ou https://xxx.notion.site/..."
                               value={writeupUrl}
                               onChange={(e) => setWriteupUrl(e.target.value)}
                             />
-                            <small>Make sure your Notion page is set to &ldquo;Share to web&rdquo; so admins can read it.</small>
+                            <small>All Notion links are accepted (notion.so, *.notion.site, notion.com, etc.). Make sure your page is shared so admins can read it.</small>
                           </div>
 
                           <div className="field">

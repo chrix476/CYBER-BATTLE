@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Award, RefreshCw, Search, Trophy } from 'lucide-react';
+import { Award, Crown, RefreshCw, Search, Trophy } from 'lucide-react';
 import { fetchLeaderboard, fetchScoreTimeline } from '@/lib/api';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { PageHeading } from '@/components/PageHeading';
@@ -120,32 +120,61 @@ export function LeaderboardPage() {
         </div>
       ) : (
         <>
-          {topThree.length > 0 && !search && (
-            <div className="podium-grid">
-              {topThree.map((entry) => (
-                <div
-                  key={entry.user_id}
-                  className={`podium-card ${entry.rank <= 2 ? `rank-${entry.rank}` : ''}`}
-                >
-                  <span
-                    className={`badge ${
-                      entry.rank === 1 ? '' : entry.rank === 2 ? 'badge-purple' : 'badge-muted'
-                    }`}
+          {topThree.length > 0 && !search && (() => {
+            const first = topThree[0] ?? null;
+            const second = topThree[1] ?? null;
+            const third = topThree[2] ?? null;
+            const slots: Array<{ place: 1 | 2 | 3; entry: LeaderboardEntry | null }> =
+              topThree.length === 1
+                ? [{ place: 1, entry: first }]
+                : [
+                    { place: 2, entry: second },
+                    { place: 1, entry: first },
+                    { place: 3, entry: third },
+                  ];
+
+            return (
+              <div className="podium-stage" aria-label="Top 3 podium">
+                {slots.map(({ place, entry }) => (
+                  <div
+                    key={place}
+                    className={`podium-slot place-${place} ${entry ? '' : 'is-empty'}`}
                   >
-                    <Trophy size={12} /> RANK #{entry.rank}
-                  </span>
-                  <Avatar username={entry.username} avatarUrl={entry.avatar_url} size="lg" />
-                  <h3 style={{ marginTop: 4 }}>{entry.username}</h3>
-                  <div className="mono text-primary" style={{ fontSize: 22, fontWeight: 600 }}>
-                    {entry.total_points} pts
+                    {entry ? (
+                      <div className="podium-player">
+                        {place === 1 ? (
+                          <Crown size={22} className="podium-crown" aria-hidden="true" />
+                        ) : (
+                          <Trophy size={16} className="podium-trophy" aria-hidden="true" />
+                        )}
+                        <div className="podium-avatar-wrap">
+                          <Avatar username={entry.username} avatarUrl={entry.avatar_url} size="lg" />
+                        </div>
+                        <h3 className="podium-name" title={entry.username}>
+                          {entry.username}
+                        </h3>
+                        <div className="podium-points mono">{entry.total_points} pts</div>
+                        <div className="podium-solves mono">
+                          {entry.solves_count} {entry.solves_count === 1 ? 'solve' : 'solves'}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="podium-player">
+                        <span className="podium-empty-label mono">—</span>
+                      </div>
+                    )}
+
+                    <div className="podium-pedestal">
+                      <span className="podium-rank mono">{place}</span>
+                      <span className="podium-place-label mono">
+                        {place === 1 ? '1ST' : place === 2 ? '2ND' : '3RD'}
+                      </span>
+                    </div>
                   </div>
-                  <div className="mono text-muted" style={{ fontSize: 11 }}>
-                    {entry.solves_count} solves
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                ))}
+              </div>
+            );
+          })()}
 
           {timeline.length > 0 && !search && (
             <ScoreTimelineChart series={timeline} highlightUserId={user?.id} />

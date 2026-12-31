@@ -116,14 +116,30 @@ export function sanitizeFileName(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
 }
 
-const NOTION_URL_RE = /^https:\/\/([a-z0-9-]+\.)?notion\.(so|site)\/.+/i;
+const NOTION_HOST_RE = /(^|\.)notion\.(so|site|com|app|new|page|io|me|dev|org|net)$/i;
+
+export function normalizeNotionUrl(url: string): string {
+  const clean = url.trim();
+  if (!clean) return '';
+  if (/^[a-z][a-z0-9+.-]*:/i.test(clean)) return clean;
+  return `https://${clean}`;
+}
 
 export function validateNotionUrl(url: string): string | null {
-  const clean = url.trim();
+  const clean = normalizeNotionUrl(url);
   if (!clean) return 'Please paste your Notion write-up link.';
   if (clean.length > 1000) return 'Notion URL is too long (max 1000 characters).';
-  if (!NOTION_URL_RE.test(clean)) {
-    return 'Please enter a valid HTTPS Notion link (https://www.notion.so/... or https://xxx.notion.site/...).';
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    return 'Please enter a valid Notion URL.';
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return 'Please enter a valid http(s) Notion link.';
+  }
+  if (!NOTION_HOST_RE.test(parsed.hostname)) {
+    return 'Please enter a valid Notion link (notion.so, *.notion.site, notion.com, etc.).';
   }
   return null;
 }

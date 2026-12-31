@@ -262,9 +262,17 @@ BEGIN
     RAISE EXCEPTION 'Please provide a valid Notion link (max 1000 characters).';
   END IF;
 
-  -- Enforce HTTPS Notion URL (prevents javascript: XSS or arbitrary phishing links)
-  IF v_clean_url !~* '^https://([a-z0-9-]+\.)?notion\.(so|site)/' THEN
-    RAISE EXCEPTION 'Please provide a valid Notion URL (https://www.notion.so/... or https://xxx.notion.site/...).';
+  -- Auto-prepend https:// if user omitted the protocol (reject other schemes like javascript:)
+  IF v_clean_url !~* '^[a-z][a-z0-9+.-]*://' THEN
+    IF v_clean_url ~* '^[a-z][a-z0-9+.-]*:' THEN
+      RAISE EXCEPTION 'Please provide a valid http(s) Notion link.';
+    END IF;
+    v_clean_url := 'https://' || v_clean_url;
+  END IF;
+
+  -- Accept any Notion domain/subdomain (notion.so, *.notion.site, notion.com, notion.app, notion.new, etc.)
+  IF v_clean_url !~* '^https?://([a-z0-9-]+\.)*notion\.(so|site|com|app|new|page|io|me|dev|org|net)([/?#].*)?$' THEN
+    RAISE EXCEPTION 'Please provide a valid Notion link (notion.so, *.notion.site, notion.com, etc.).';
   END IF;
 
   SELECT * INTO v_existing
