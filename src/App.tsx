@@ -9,6 +9,7 @@ import { ChallengeDetailPage } from '@/pages/ChallengeDetailPage';
 import { LeaderboardPage } from '@/pages/LeaderboardPage';
 import { PlayersPage } from '@/pages/PlayersPage';
 import { PlayerProfilePage } from '@/pages/PlayerProfilePage';
+import { NotificationsPage } from '@/pages/NotificationsPage';
 import { AboutPage } from '@/pages/AboutPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { RegisterPage } from '@/pages/RegisterPage';
@@ -43,6 +44,8 @@ export function App() {
                 </ProtectedRoute>
               }
             />
+            <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/support" element={<Navigate to="/notifications?tab=support" replace />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />

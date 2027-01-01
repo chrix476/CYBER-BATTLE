@@ -3,6 +3,7 @@ import {
   Activity,
   Archive,
   BarChart3,
+  Bell,
   CheckCircle2,
   ExternalLink,
   Eye,
@@ -12,9 +13,13 @@ import {
   FolderKanban,
   KeyRound,
   Layers,
+  Megaphone,
+  MessageSquare,
   Pencil,
+  Pin,
   Plus,
   RefreshCw,
+  Send,
   Shield,
   Trash2,
   Trophy,
@@ -22,15 +27,22 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { supabase } from '@/lib/supabase';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import {
+  adminCreateAnnouncement,
+  adminDeleteAnnouncement,
+  adminDeleteSupportMessage,
+  adminReplySupportMessage,
   adminReviewWriteup,
   adminSetUserRole,
+  adminTogglePinAnnouncement,
   fetchAdminFlagStatus,
   fetchAdminPlayers,
   fetchAdminStats,
   fetchAdminSubmissions,
+  fetchAdminSupportMessages,
   fetchAdminWriteups,
+  fetchAnnouncements,
   fetchAuthors,
   fetchCategories,
   fetchChallenges,
@@ -50,7 +62,10 @@ import { AdminChallengeModal } from '@/components/admin/AdminChallengeModal';
 import type {
   AdminDashboardStats,
   AdminPlayerRow,
+  AdminSupportMessageRow,
   AdminWriteupRow,
+  Announcement,
+  AnnouncementLevel,
   Category,
   Challenge,
   ChallengeAuthor,
@@ -58,10 +73,20 @@ import type {
   Competition,
   FlagStatusRow,
   SubmissionRecord,
+  SupportStatus,
   WriteupStatus,
 } from '@/types/database';
 
-type Tab = 'overview' | 'challenges' | 'writeups' | 'taxonomy' | 'competitions' | 'players' | 'submissions';
+type Tab =
+  | 'overview'
+  | 'challenges'
+  | 'writeups'
+  | 'notifications'
+  | 'messages'
+  | 'taxonomy'
+  | 'competitions'
+  | 'players'
+  | 'submissions';
 
 export function AdminPage() {
   const { user } = useAuth();
@@ -80,6 +105,20 @@ export function AdminPage() {
   const [writeupFilter, setWriteupFilter] = useState<'all' | WriteupStatus>('pending');
   const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
   const [reviewingId, setReviewingId] = useState<string | null>(null);
+
+  // Announcements state
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annMessage, setAnnMessage] = useState('');
+  const [annLevel, setAnnLevel] = useState<AnnouncementLevel>('info');
+  const [annPinned, setAnnPinned] = useState(false);
+  const [sendingAnn, setSendingAnn] = useState(false);
+
+  // Support messages state
+  const [supportMessages, setSupportMessages] = useState<AdminSupportMessageRow[]>([]);
+  const [msgFilter, setMsgFilter] = useState<'all' | SupportStatus>('open');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [replyingId, setReplyingId] = useState<string | null>(null);
 
   // Modals & confirmations
   const [modalOpen, setModalOpen] = useState(false);
@@ -111,7 +150,7 @@ export function AdminPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, chs, flags, cats, auths, comps, pls, subs, wus] = await Promise.all([
+      const [s, chs, flags, cats, auths, comps, pls, subs, wus, anns, sms] = await Promise.all([
         fetchAdminStats().catch(() => null),
         fetchChallenges({ includeUnpublished: true }).catch(() => []),
         fetchAdminFlagStatus().catch(() => new Map<string, FlagStatusRow>()),
@@ -121,6 +160,8 @@ export function AdminPage() {
         fetchAdminPlayers().catch(() => []),
         fetchAdminSubmissions(100).catch(() => []),
         fetchAdminWriteups().catch(() => []),
+        fetchAnnouncements().catch(() => []),
+        fetchAdminSupportMessages().catch(() => []),
       ]);
       setStats(s);
       setChallenges(chs);
@@ -131,6 +172,8 @@ export function AdminPage() {
       setPlayers(pls);
       setSubmissions(subs);
       setWriteups(wus);
+      setAnnouncements(anns);
+      setSupportMessages(sms);
     } finally {
       setLoading(false);
     }
@@ -139,6 +182,24 @@ export function AdminPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Live refresh of support messages & announcements in admin dashboard
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const channel = supabase
+      .channel('admin:comms')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, () => {
+        fetchAdminSupportMessages().then(setSupportMessages).catch(() => {});
+        toast.info('New support message from a player!');
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
+        fetchAnnouncements().then(setAnnouncements).catch(() => {});
+      })
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const handleChallengeStatus = async (ch: Challenge, next: ChallengeStatus) => {
     const { error } = await supabase
@@ -292,7 +353,96 @@ export function AdminPage() {
     }
   };
 
+  const handleCreateAnnouncement = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    if (annTitle.trim().length < 2 || annMessage.trim().length < 2) {
+      toast.error('Title and message are required.');
+      return;
+    }
+    setSendingAnn(true);
+    try {
+      await adminCreateAnnouncement({
+        title: annTitle,
+        message: annMessage,
+        level: annLevel,
+        is_pinned: annPinned,
+        created_by: user.id,
+      });
+      setAnnTitle('');
+      setAnnMessage('');
+      setAnnLevel('info');
+      setAnnPinned(false);
+      toast.success('Notification published to all players!');
+      const list = await fetchAnnouncements();
+      setAnnouncements(list);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to send notification.');
+    } finally {
+      setSendingAnn(false);
+    }
+  };
+
+  const handleTogglePin = async (ann: Announcement) => {
+    try {
+      await adminTogglePinAnnouncement(ann.id, !ann.is_pinned);
+      toast.success(ann.is_pinned ? 'Notification unpinned.' : 'Notification pinned.');
+      setAnnouncements(await fetchAnnouncements());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Update failed.');
+    }
+  };
+
+  const handleDeleteAnnouncement = (ann: Announcement) => {
+    setConfirmState({
+      title: `Delete "${ann.title}"?`,
+      description: 'This notification will be removed for all players.',
+      onConfirm: async () => {
+        await adminDeleteAnnouncement(ann.id);
+        toast.success('Notification deleted.');
+        setAnnouncements(await fetchAnnouncements());
+      },
+    });
+  };
+
+  const handleReplySupport = async (msg: AdminSupportMessageRow, nextStatus: SupportStatus) => {
+    setReplyingId(msg.id);
+    try {
+      const replyText = (replyDrafts[msg.id] ?? msg.admin_reply ?? '').trim();
+      await adminReplySupportMessage(msg.id, replyText, nextStatus);
+      toast.success(nextStatus === 'resolved' ? 'Message marked as resolved.' : 'Reply sent to player!');
+      setSupportMessages(await fetchAdminSupportMessages());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update message.');
+    } finally {
+      setReplyingId(null);
+    }
+  };
+
+  const handlePublishFromSupport = (msg: AdminSupportMessageRow) => {
+    setAnnTitle(msg.challenge_title ? `Update: ${msg.challenge_title}` : msg.subject);
+    setAnnMessage(replyDrafts[msg.id]?.trim() || msg.admin_reply || '');
+    setAnnLevel(msg.challenge_title ? 'challenge' : 'info');
+    setTab('notifications');
+    toast.info('Draft loaded into Notifications — edit and click Publish.');
+  };
+
+  const handleDeleteSupportMessage = (msg: AdminSupportMessageRow) => {
+    setConfirmState({
+      title: `Delete message "${msg.subject}"?`,
+      description: `This removes the message sent by ${msg.username}.`,
+      onConfirm: async () => {
+        await adminDeleteSupportMessage(msg.id);
+        toast.success('Message deleted.');
+        setSupportMessages(await fetchAdminSupportMessages());
+      },
+    });
+  };
+
   const pendingWriteupsCount = writeups.filter((w) => w.status === 'pending').length;
+  const openMessagesCount = supportMessages.filter((m) => m.status === 'open').length;
+  const filteredMessages =
+    msgFilter === 'all' ? supportMessages : supportMessages.filter((m) => m.status === msgFilter);
   const filteredWriteups =
     writeupFilter === 'all' ? writeups : writeups.filter((w) => w.status === writeupFilter);
 
@@ -331,6 +481,16 @@ export function AdminPage() {
             key: 'writeups',
             label: pendingWriteupsCount > 0 ? `Write-ups (${pendingWriteupsCount} pending)` : `Write-ups (${writeups.length})`,
             Icon: FileText,
+          },
+          {
+            key: 'notifications',
+            label: `Notifications (${announcements.length})`,
+            Icon: Bell,
+          },
+          {
+            key: 'messages',
+            label: openMessagesCount > 0 ? `Messages (${openMessagesCount} open)` : `Messages (${supportMessages.length})`,
+            Icon: MessageSquare,
           },
           { key: 'taxonomy', label: `Categories & Authors (${categories.length})`, Icon: Layers },
           { key: 'competitions', label: `Competitions (${competitions.length})`, Icon: FolderKanban },
@@ -1065,6 +1225,317 @@ export function AdminPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {/* TAB: NOTIFICATIONS (Admin Broadcast -> Players) */}
+          {tab === 'notifications' && (
+            <div className="admin-grid">
+              <div className="panel">
+                <div className="eyebrow" style={{ marginBottom: 8 }}>
+                  <Megaphone size={13} /> BROADCAST
+                </div>
+                <h3 style={{ marginBottom: 14 }}>Send notification to all players</h3>
+                <form onSubmit={handleCreateAnnouncement}>
+                  <div className="field">
+                    <label htmlFor="ann-title">Title *</label>
+                    <input
+                      id="ann-title"
+                      required
+                      maxLength={140}
+                      placeholder="e.g. Challenge updated / New wave incoming"
+                      value={annTitle}
+                      onChange={(e) => setAnnTitle(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="ann-level">Type</label>
+                    <select
+                      id="ann-level"
+                      value={annLevel}
+                      onChange={(e) => setAnnLevel(e.target.value as AnnouncementLevel)}
+                    >
+                      <option value="info">Info</option>
+                      <option value="challenge">Challenge update / release</option>
+                      <option value="warning">Important / Warning</option>
+                      <option value="success">Resolved / Good news</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="ann-message">Message *</label>
+                    <textarea
+                      id="ann-message"
+                      required
+                      maxLength={2000}
+                      style={{ minHeight: 120 }}
+                      placeholder="Write the announcement players will receive..."
+                      value={annMessage}
+                      onChange={(e) => setAnnMessage(e.target.value)}
+                    />
+                  </div>
+                  <label
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 8,
+                      fontSize: 12.5,
+                      marginBottom: 16,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={annPinned}
+                      onChange={(e) => setAnnPinned(e.target.checked)}
+                    />
+                    Pin to the top of Notifications
+                  </label>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    style={{ width: '100%' }}
+                    disabled={sendingAnn}
+                  >
+                    {sendingAnn ? <span className="spinner" /> : <Send size={15} />}
+                    Publish notification
+                  </button>
+                </form>
+              </div>
+
+              <div className="panel">
+                <h3 style={{ marginBottom: 14 }}>Published notifications ({announcements.length})</h3>
+                {announcements.length === 0 ? (
+                  <EmptyState
+                    icon="inbox"
+                    title="No notifications published yet"
+                    description="Announcements you send will appear live for all players."
+                  />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {announcements.map((ann) => (
+                      <div
+                        key={ann.id}
+                        style={{
+                          border: '1px solid var(--border)',
+                          borderRadius: 8,
+                          padding: 14,
+                          background: 'var(--background)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: 10,
+                            flexWrap: 'wrap',
+                            marginBottom: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span
+                              className={`badge ${
+                                ann.level === 'challenge'
+                                  ? 'badge-purple'
+                                  : ann.level === 'warning'
+                                  ? 'badge-medium'
+                                  : ann.level === 'success'
+                                  ? 'badge-easy'
+                                  : ''
+                              }`}
+                            >
+                              {ann.level.toUpperCase()}
+                            </span>
+                            {ann.is_pinned && (
+                              <span className="badge">
+                                <Pin size={10} /> PINNED
+                              </span>
+                            )}
+                            <strong style={{ fontSize: 14 }}>{ann.title}</strong>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-ghost small"
+                              title={ann.is_pinned ? 'Unpin' : 'Pin'}
+                              onClick={() => handleTogglePin(ann)}
+                            >
+                              <Pin size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger small"
+                              title="Delete"
+                              onClick={() => handleDeleteAnnouncement(ann)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                        <p
+                          className="text-muted"
+                          style={{ margin: 0, fontSize: 12.5, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}
+                        >
+                          {ann.message}
+                        </p>
+                        <div className="mono text-muted" style={{ fontSize: 10, marginTop: 8 }}>
+                          {new Date(ann.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: PLAYER SUPPORT MESSAGES */}
+          {tab === 'messages' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div
+                className="panel"
+                style={{
+                  padding: '14px 20px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {(['open', 'answered', 'resolved', 'all'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      className={`btn small ${msgFilter === st ? 'btn-primary' : 'btn-outline'}`}
+                      onClick={() => setMsgFilter(st)}
+                    >
+                      {st === 'open' ? `OPEN (${openMessagesCount})` : st.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                <span className="mono text-muted" style={{ fontSize: 11 }}>
+                  Showing {filteredMessages.length} of {supportMessages.length}
+                </span>
+              </div>
+
+              {filteredMessages.length === 0 ? (
+                <div className="panel">
+                  <EmptyState
+                    icon="inbox"
+                    title="No messages in this view"
+                    description="Messages sent by players via Notifications → Contacter les admins will appear here."
+                  />
+                </div>
+              ) : (
+                filteredMessages.map((msg) => (
+                  <div key={msg.id} className="panel">
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        flexWrap: 'wrap',
+                        gap: 12,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 16 }}>{msg.subject}</strong>
+                          <span
+                            className={`badge ${
+                              msg.status === 'resolved'
+                                ? 'badge-easy'
+                                : msg.status === 'answered'
+                                ? ''
+                                : 'badge-medium'
+                            }`}
+                          >
+                            {msg.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="mono text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                          From: <strong style={{ color: 'var(--foreground)' }}>{msg.username}</strong>
+                          {msg.email ? ` (${msg.email})` : ''} · {new Date(msg.created_at).toLocaleString()}
+                        </div>
+                        {msg.challenge_title && (
+                          <div className="mono text-secondary-accent" style={{ fontSize: 11, marginTop: 4 }}>
+                            Challenge: {msg.challenge_title}
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary small"
+                          title="Pre-fill a public notification based on this message"
+                          onClick={() => handlePublishFromSupport(msg)}
+                        >
+                          <Megaphone size={13} /> Publier en notif
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger small"
+                          title="Delete message"
+                          onClick={() => handleDeleteSupportMessage(msg)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        background: 'var(--background)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 6,
+                        padding: '12px 14px',
+                        fontSize: 13,
+                        lineHeight: 1.65,
+                        whiteSpace: 'pre-wrap',
+                        marginBottom: 14,
+                      }}
+                    >
+                      {msg.message}
+                    </div>
+
+                    <div className="field" style={{ marginBottom: 10 }}>
+                      <label htmlFor={`reply-${msg.id}`}>Direct reply to {msg.username}</label>
+                      <textarea
+                        id={`reply-${msg.id}`}
+                        style={{ minHeight: 72, fontSize: 12.5 }}
+                        maxLength={2000}
+                        placeholder="Write your reply (visible only to this player)..."
+                        value={replyDrafts[msg.id] ?? msg.admin_reply ?? ''}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({ ...prev, [msg.id]: e.target.value }))
+                        }
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline small"
+                        disabled={replyingId === msg.id}
+                        onClick={() => handleReplySupport(msg, 'resolved')}
+                      >
+                        <CheckCircle2 size={14} /> Mark resolved
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary small"
+                        disabled={replyingId === msg.id}
+                        onClick={() => handleReplySupport(msg, 'answered')}
+                      >
+                        {replyingId === msg.id ? <span className="spinner" /> : <Send size={14} />}
+                        Send reply
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           )}
 

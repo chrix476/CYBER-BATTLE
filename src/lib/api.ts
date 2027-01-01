@@ -3,7 +3,10 @@ import { sanitizeFileName } from '@/lib/validators';
 import type {
   AdminDashboardStats,
   AdminPlayerRow,
+  AdminSupportMessageRow,
   AdminWriteupRow,
+  Announcement,
+  AnnouncementLevel,
   AppRole,
   Category,
   Challenge,
@@ -20,6 +23,8 @@ import type {
   ScoreTimelineSeries,
   SolveRecord,
   SubmissionRecord,
+  SupportMessage,
+  SupportStatus,
 } from '@/types/database';
 
 const DEFAULT_PUBLIC_STATS: PublicStats = {
@@ -646,4 +651,121 @@ export async function adminReviewWriteup(
   });
   if (error) throw error;
   return data as { status: string; points_awarded: number; message: string };
+}
+
+// ----------------------------------------------------------------------------
+// ANNOUNCEMENTS (Admin -> Players Notifications)
+// ----------------------------------------------------------------------------
+export async function fetchAnnouncements(): Promise<Announcement[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('announcements')
+    .select('*')
+    .order('is_pinned', { ascending: false })
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as Announcement[];
+}
+
+export async function adminCreateAnnouncement(payload: {
+  title: string;
+  message: string;
+  level: AnnouncementLevel;
+  is_pinned: boolean;
+  created_by: string;
+}): Promise<Announcement> {
+  const { data, error } = await supabase
+    .from('announcements')
+    .insert({
+      title: payload.title.trim(),
+      message: payload.message.trim(),
+      level: payload.level,
+      is_pinned: payload.is_pinned,
+      created_by: payload.created_by,
+    })
+    .select('*')
+    .single();
+  if (error) throw error;
+  return data as Announcement;
+}
+
+export async function adminTogglePinAnnouncement(id: string, isPinned: boolean): Promise<void> {
+  const { error } = await supabase
+    .from('announcements')
+    .update({ is_pinned: isPinned })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+export async function adminDeleteAnnouncement(id: string): Promise<void> {
+  const { error } = await supabase.from('announcements').delete().eq('id', id);
+  if (error) throw error;
+}
+
+// ----------------------------------------------------------------------------
+// SUPPORT MESSAGES (Players -> Admins)
+// ----------------------------------------------------------------------------
+export async function fetchOwnSupportMessages(userId: string): Promise<SupportMessage[]> {
+  if (!isSupabaseConfigured) return [];
+  const { data, error } = await supabase
+    .from('support_messages')
+    .select(
+      `
+      *,
+      challenge:challenges(id, title)
+    `
+    )
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as SupportMessage[];
+}
+
+export async function createSupportMessage(payload: {
+  userId: string;
+  challengeId?: string | null;
+  subject: string;
+  message: string;
+}): Promise<SupportMessage> {
+  const { data, error } = await supabase
+    .from('support_messages')
+    .insert({
+      user_id: payload.userId,
+      challenge_id: payload.challengeId || null,
+      subject: payload.subject.trim(),
+      message: payload.message.trim(),
+    })
+    .select(
+      `
+      *,
+      challenge:challenges(id, title)
+    `
+    )
+    .single();
+  if (error) throw error;
+  return data as SupportMessage;
+}
+
+export async function fetchAdminSupportMessages(): Promise<AdminSupportMessageRow[]> {
+  const { data, error } = await supabase.rpc('admin_get_support_messages');
+  if (error) throw error;
+  return (data ?? []) as AdminSupportMessageRow[];
+}
+
+export async function adminReplySupportMessage(
+  messageId: string,
+  reply: string,
+  status: SupportStatus
+): Promise<void> {
+  const { error } = await supabase.rpc('admin_reply_support_message', {
+    p_message_id: messageId,
+    p_reply: reply.trim(),
+    p_status: status,
+  });
+  if (error) throw error;
+}
+
+export async function adminDeleteSupportMessage(id: string): Promise<void> {
+  const { error } = await supabase.from('support_messages').delete().eq('id', id);
+  if (error) throw error;
 }

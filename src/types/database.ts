@@ -260,3 +260,48 @@ export interface AdminWriteupRow {
   submitted_at: string;
   reviewed_at: string | null;
 }
+
+export type AnnouncementLevel = 'info' | 'challenge' | 'warning' | 'success';
+
+export interface Announcement {
+  id: string;
+  title: string;
+  message: string;
+  level: AnnouncementLevel;
+  is_pinned: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SupportStatus = 'open' | 'answered' | 'resolved';
+
+export interface SupportMessage {
+  id: string;
+  user_id: string;
+  challenge_id: string | null;
+  subject: string;
+  message: string;
+  status: SupportStatus;
+  admin_reply: string;
+  replied_by: string | null;
+  replied_at: string | null;
+  created_at: string;
+  updated_at: string;
+  challenge?: { id: string; title: string } | null;
+}
+
+export interface AdminSupportMessageRow {
+  id: string;
+  user_id: string;
+  username: string;
+  email: string | null;
+  challenge_id: string | null;
+  challenge_title: string | null;
+  subject: string;
+  message: string;
+  status: SupportStatus;
+  admin_reply: string;
+  replied_at: string | null;
+  created_at: string;
+}

@@ -16,6 +16,7 @@ import {
   Flag,
   Lightbulb,
   Lock,
+  MessageSquare,
   Terminal,
   User as UserIcon,
   XCircle,
@@ -685,6 +686,14 @@ export function ChallengeDetailPage() {
                     </>
                   )}
                 </div>
+
+                <Link
+                  to={`/notifications?tab=support&challenge=${challenge.id}`}
+                  className="btn btn-outline small"
+                  style={{ width: '100%' }}
+                >
+                  <MessageSquare size={14} /> Un problème ? Contacter les admins
+                </Link>
               </>
             );
           })()}
