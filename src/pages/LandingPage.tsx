@@ -15,7 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { fetchCategories, fetchChallenges, fetchLeaderboard, fetchPublicStats } from '@/lib/api';
-import { difficultyBadgeClass } from '@/lib/validators';
+import { difficultyBadgeClass, splitChallengePoints } from '@/lib/validators';
 import { EmptyState } from '@/components/EmptyState';
 import { Avatar } from '@/components/Avatar';
 import { useAuth } from '@/contexts/AuthContext';
@@ -49,7 +49,7 @@ export function LandingPage() {
       setStats(s);
       const flagged = chs.filter((c) => c.is_featured);
       setFeatured((flagged.length > 0 ? flagged : chs).slice(0, 3));
-      setCategories(cats.slice(0, 4));
+      setCategories(cats);
       setTopPlayers(leaders.slice(0, 5));
     });
     return () => {
@@ -67,7 +67,7 @@ export function LandingPage() {
     <main>
       <section className="hero">
         <img
-          src="/cyber-skull.png"
+          src="/cyber-skull.webp"
           alt="Angular obsidian skull illuminated by electric cyan light"
           fetchPriority="high"
           className="hero-art"
@@ -111,7 +111,7 @@ export function LandingPage() {
         <div className="hero-coordinate mono">
           SYS.STATUS <span className="text-primary">// READY</span>
           <br />
-          35° 41′ 22.1″ N
+          ARENA <span className="text-primary">// ONLINE</span>
         </div>
       </section>
 
@@ -134,7 +134,11 @@ export function LandingPage() {
             <div>
               <strong>{categoryDisplay}</strong>
               <span>Categories</span>
-              <small>Four ways to find your edge</small>
+              <small>
+                {stats.categories_count > 0
+                  ? `${stats.categories_count} disciplines to explore`
+                  : 'Multiple ways to find your edge'}
+              </small>
             </div>
           </div>
           <div className="stat">
@@ -272,36 +276,58 @@ export function LandingPage() {
             </div>
           ) : (
             <div className="challenge-grid" style={{ marginTop: 24 }}>
-              {featured.map((ch) => (
-                <Link
-                  key={ch.id}
-                  to={`/challenge/${ch.id}`}
-                  className={`challenge-card ${ch.is_solved ? 'solved' : ''}`}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <span className="badge">{ch.category?.name ?? 'General'}</span>
-                    <span className={difficultyBadgeClass(ch.difficulty)}>{ch.difficulty}</span>
-                  </div>
-                  <h3>{ch.title}</h3>
-                  {ch.summary && <p>{ch.summary}</p>}
-                  <div
-                    style={{
-                      marginTop: 'auto',
-                      paddingTop: 10,
-                      borderTop: '1px solid var(--border)',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: 12,
-                    }}
+              {featured.map((ch) => {
+                const { flagPoints, writeupPoints } = splitChallengePoints(ch.points);
+                return (
+                  <Link
+                    key={ch.id}
+                    to={`/challenge/${ch.id}`}
+                    className={`challenge-card ${ch.is_solved ? 'solved' : ''}`}
                   >
-                    <span className="mono text-primary">{ch.points} pts</span>
-                    <span className="mono text-muted">
-                      {ch.is_solved ? 'SOLVED ✓' : `${ch.solves_count ?? 0} solves`}
-                    </span>
-                  </div>
-                </Link>
-              ))}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="badge">{ch.category?.name ?? 'General'}</span>
+                      <span className={difficultyBadgeClass(ch.difficulty)}>{ch.difficulty}</span>
+                    </div>
+                    <h3>{ch.title}</h3>
+                    {ch.summary && <p>{ch.summary}</p>}
+                    {user && ch.is_solved && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {ch.writeup_status === 'approved' ? (
+                          <span className="badge badge-easy">WU APPROVED</span>
+                        ) : ch.writeup_status === 'pending' ? (
+                          <span className="badge badge-purple">WU SUBMITTED · PENDING</span>
+                        ) : ch.writeup_status === 'rejected' ? (
+                          <span className="badge badge-insane">WU DECLINED</span>
+                        ) : (
+                          <span className="badge badge-medium">WRITE-UP MISSING</span>
+                        )}
+                      </div>
+                    )}
+                    <div
+                      style={{
+                        marginTop: 'auto',
+                        paddingTop: 10,
+                        borderTop: '1px solid var(--border)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: 12,
+                      }}
+                    >
+                      <span className="mono text-primary">
+                        {ch.points} pts{' '}
+                        <span className="text-muted" style={{ fontSize: 10 }}>
+                          ({flagPoints}+{writeupPoints})
+                        </span>
+                      </span>
+                      <span className="mono text-muted">
+                        {ch.is_solved ? 'SOLVED ✓' : `${ch.solves_count ?? 0} solves`}
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </section>

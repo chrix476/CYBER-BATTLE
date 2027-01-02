@@ -67,9 +67,10 @@ export interface ChallengeHint {
   id: string;
   challenge_id: string;
   title: string;
-  content: string;
+  content: string | null;
   point_cost: number;
   sort_order: number;
+  is_unlocked?: boolean;
   created_at: string;
 }
 

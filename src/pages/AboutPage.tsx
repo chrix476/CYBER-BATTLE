@@ -1,9 +1,28 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeading } from '@/components/PageHeading';
 import { useAuth } from '@/contexts/AuthContext';
+import { fetchPublicStats } from '@/lib/api';
+import type { PublicStats } from '@/types/database';
 
 export function AboutPage() {
   const { user } = useAuth();
+  const [stats, setStats] = useState<PublicStats | null>(null);
+
+  useEffect(() => {
+    fetchPublicStats()
+      .then(setStats)
+      .catch(() => {});
+  }, []);
+
+  const challengeCount =
+    stats && stats.published_challenges > 0
+      ? stats.published_challenges
+      : stats?.target_challenges ?? 0;
+  const categoryCount =
+    stats && stats.categories_count > 0 ? stats.categories_count : stats?.target_categories ?? 0;
+  const flagFormat = stats?.flag_format ?? 'UCAO{...}';
+
   return (
     <main className="shell page-main">
       <PageHeading
@@ -15,7 +34,7 @@ export function AboutPage() {
         <h2>How it works</h2>
         <p>
           Explore published challenges, investigate their resources, and submit flags in the format{' '}
-          <code>UCAO{'{...}'}</code>. Each challenge&apos;s points are split <strong>50% / 50%</strong>:
+          <code>{flagFormat}</code>. Each challenge&apos;s points are split <strong>50% / 50%</strong>:
           you immediately earn half of the points when your flag is accepted, and the remaining half
           once an administrator validates your Notion write-up link. Rankings are ordered by
           total points in descending order (tie-breaker: earliest last solve).
@@ -32,9 +51,16 @@ export function AboutPage() {
 
         <h2>Competition setup</h2>
         <p>
-          UCAO Cyber Battle is designed to host <strong>23 challenges</strong> across{' '}
-          <strong>4 administrator-configured categories</strong>. Actual challenge content and files
-          are published directly by the competition organizers through the administrative dashboard.
+          {stats ? (
+            <>
+              <strong>{stats.competition_name}</strong> currently hosts{' '}
+              <strong>{challengeCount} challenges</strong> across{' '}
+              <strong>{categoryCount} categories</strong>.
+            </>
+          ) : (
+            <>Challenges and categories are configured dynamically by the organizers.</>
+          )}{' '}
+          Actual challenge content and files are published directly through the administrative dashboard.
         </p>
 
         <div style={{ marginTop: 22 }}>

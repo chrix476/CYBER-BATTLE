@@ -3,7 +3,11 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Bell, LogOut, Menu, Shield, Terminal, User, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { fetchAnnouncements, fetchOwnSupportMessages } from '@/lib/api';
+import {
+  fetchAdminPendingCounts,
+  fetchAnnouncements,
+  fetchOwnSupportMessages,
+} from '@/lib/api';
 import { getLastSeenAnnouncementsAt, getLastSeenRepliesAt } from '@/lib/notifications';
 import { toast } from 'sonner';
 
@@ -11,6 +15,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const { user, profile, isAdmin, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [adminPendingCount, setAdminPendingCount] = useState(0);
   const navigate = useNavigate();
 
   const refreshUnread = useCallback(async () => {
@@ -32,15 +37,32 @@ export function Layout({ children }: { children: ReactNode }) {
     }
   }, [user]);
 
+  const refreshAdminPending = useCallback(async () => {
+    if (!isSupabaseConfigured || !isAdmin) {
+      setAdminPendingCount(0);
+      return;
+    }
+    try {
+      const { pendingWriteups, openMessages } = await fetchAdminPendingCounts();
+      setAdminPendingCount(pendingWriteups + openMessages);
+    } catch {
+      // ignore
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     refreshUnread();
+    refreshAdminPending();
 
     const onSeen = () => refreshUnread();
+    const onAdminRefresh = () => refreshAdminPending();
     window.addEventListener('notifications-seen', onSeen);
+    window.addEventListener('admin-pending-changed', onAdminRefresh);
 
     if (!isSupabaseConfigured) {
       return () => {
         window.removeEventListener('notifications-seen', onSeen);
+        window.removeEventListener('admin-pending-changed', onAdminRefresh);
       };
     }
 
@@ -64,15 +86,31 @@ export function Layout({ children }: { children: ReactNode }) {
             toast.success('An admin replied to your message!');
             refreshUnread();
           }
+          if (isAdmin) refreshAdminPending();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'support_messages' },
+        () => {
+          if (isAdmin) refreshAdminPending();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'challenge_writeups' },
+        () => {
+          if (isAdmin) refreshAdminPending();
         }
       )
       .subscribe();
 
     return () => {
       window.removeEventListener('notifications-seen', onSeen);
+      window.removeEventListener('admin-pending-changed', onAdminRefresh);
       supabase.removeChannel(channel);
     };
-  }, [refreshUnread, user]);
+  }, [refreshUnread, refreshAdminPending, user, isAdmin]);
 
   const handleSignOut = async () => {
     await signOut();
@@ -120,27 +158,43 @@ export function Layout({ children }: { children: ReactNode }) {
                 Players
               </NavLink>
             )}
-            <NavLink to="/notifications" onClick={closeMenu}>
-              <Bell size={14} />
-              Notifications
-              {unreadCount > 0 && (
-                <span className="nav-badge mono" aria-label={`${unreadCount} unread`}>
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              )}
-            </NavLink>
-            <NavLink to="/about" onClick={closeMenu}>
-              About
-            </NavLink>
             {isAdmin && (
               <NavLink to="/admin" onClick={closeMenu}>
                 <Shield size={14} className="text-secondary-accent" />
                 Admin
+                {adminPendingCount > 0 && (
+                  <span
+                    className="nav-badge mono"
+                    aria-label={`${adminPendingCount} pending admin items`}
+                  >
+                    {adminPendingCount > 9 ? '9+' : adminPendingCount}
+                  </span>
+                )}
               </NavLink>
             )}
           </nav>
 
           <div className="nav-actions">
+            <Link
+              to="/notifications"
+              className="btn btn-ghost small"
+              onClick={closeMenu}
+              title="Notifications & Support"
+              aria-label="Notifications"
+              style={{ position: 'relative', padding: '8px 10px' }}
+            >
+              <Bell size={17} />
+              {unreadCount > 0 && (
+                <span
+                  className="nav-badge mono"
+                  style={{ position: 'absolute', top: -2, right: -2, minWidth: 16, height: 16, fontSize: 9 }}
+                  aria-label={`${unreadCount} unread`}
+                >
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </Link>
+
             {user ? (
               <>
                 <Link to="/profile" className="btn btn-outline small" onClick={closeMenu}>
@@ -195,7 +249,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <span>Built for the curious. Made for the fearless.</span>
         <div>
           <Link to="/notifications?tab=support">Contact admins</Link>
-          <Link to="/about">Competition rules</Link>
+          <Link to="/about">About &amp; rules</Link>
           <span className="mono">© 2026 UCAO CYBER BATTLE</span>
         </div>
       </footer>

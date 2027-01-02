@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Search, User as UserIcon } from 'lucide-react';
-import { fetchCategories, fetchChallenges } from '@/lib/api';
-import { difficultyBadgeClass } from '@/lib/validators';
+import { fetchCategories, fetchChallenges, fetchPublicStats } from '@/lib/api';
+import { difficultyBadgeClass, splitChallengePoints } from '@/lib/validators';
 import { PageHeading } from '@/components/PageHeading';
 import { EmptyState } from '@/components/EmptyState';
 import { useAuth } from '@/contexts/AuthContext';
-import type { Category, Challenge } from '@/types/database';
+import type { Category, Challenge, PublicStats } from '@/types/database';
 
 const PAGE_SIZE = 12;
 
@@ -15,6 +15,7 @@ export function ChallengesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [stats, setStats] = useState<PublicStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,11 +32,12 @@ export function ChallengesPage() {
     let active = true;
     setLoading(true);
     setError(null);
-    Promise.all([fetchChallenges({ userId: user?.id }), fetchCategories()])
-      .then(([chs, cats]) => {
+    Promise.all([fetchChallenges({ userId: user?.id }), fetchCategories(), fetchPublicStats()])
+      .then(([chs, cats, s]) => {
         if (!active) return;
         setChallenges(chs);
         setCategories(cats);
+        setStats(s);
       })
       .catch((err) => {
         if (!active) return;
@@ -205,7 +207,11 @@ export function ChallengesPage() {
         <div className="panel">
           <EmptyState
             title="The arena is being prepared"
-            description="The organizers have not published any challenges yet. The platform is ready for 23 challenges across 4 administrator-configured categories."
+            description={
+              stats
+                ? `The organizers have not published any challenges yet (${stats.target_challenges} target challenges across ${stats.categories_count || stats.target_categories} categories).`
+                : 'The organizers have not published any challenges yet. Check back soon!'
+            }
           />
         </div>
       ) : paginated.length === 0 ? (
@@ -233,7 +239,9 @@ export function ChallengesPage() {
       ) : (
         <>
           <div className="challenge-grid">
-            {paginated.map((ch) => (
+            {paginated.map((ch) => {
+              const { flagPoints, writeupPoints } = splitChallengePoints(ch.points);
+              return (
               <Link
                 key={ch.id}
                 to={`/challenge/${ch.id}`}
@@ -295,7 +303,10 @@ export function ChallengesPage() {
                   }}
                 >
                   <span className="mono text-primary" style={{ fontWeight: 600 }}>
-                    {ch.points} pts
+                    {ch.points} pts{' '}
+                    <span className="text-muted" style={{ fontWeight: 400, fontSize: 10 }}>
+                      ({flagPoints}+{writeupPoints})
+                    </span>
                   </span>
                   <span className="text-muted" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <UserIcon size={12} />
@@ -312,7 +323,8 @@ export function ChallengesPage() {
                   )}
                 </div>
               </Link>
-            ))}
+              );
+            })}
           </div>
 
           {totalPages > 1 && (

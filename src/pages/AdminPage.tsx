@@ -126,6 +126,8 @@ export function AdminPage() {
   const [confirmState, setConfirmState] = useState<{
     title: string;
     description: string;
+    confirmLabel?: string;
+    destructive?: boolean;
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -220,11 +222,23 @@ export function AdminPage() {
   const handleDeleteChallenge = (ch: Challenge) => {
     setConfirmState({
       title: `Delete "${ch.title}"?`,
-      description: 'This will permanently delete the challenge, its hashed flag, attached files metadata, hints, and associated solves.',
+      description: 'This will permanently delete the challenge, its hashed flag, attached storage files, hints, and associated solves.',
       onConfirm: async () => {
+        // Delete physical objects from private Storage bucket first to avoid orphan files
+        const { data: fileRows } = await supabase
+          .from('challenge_files')
+          .select('storage_path')
+          .eq('challenge_id', ch.id);
+        const paths = (fileRows ?? [])
+          .map((r) => r.storage_path)
+          .filter((p): p is string => Boolean(p));
+        if (paths.length > 0) {
+          await supabase.storage.from('challenge-files').remove(paths);
+        }
+
         const { error } = await supabase.from('challenges').delete().eq('id', ch.id);
         if (error) throw error;
-        toast.success('Challenge deleted.');
+        toast.success('Challenge and attached files deleted.');
         await loadAll();
       },
     });
@@ -345,12 +359,25 @@ export function AdminPage() {
       const comment = (reviewComments[wu.id] ?? wu.reviewer_comment ?? '').trim();
       const res = await adminReviewWriteup(wu.id, decision, comment);
       toast.success(res.message);
+      window.dispatchEvent(new Event('admin-pending-changed'));
       await loadAll();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to review write-up.');
     } finally {
       setReviewingId(null);
     }
+  };
+
+  const confirmValidateWriteup = (wu: AdminWriteupRow) => {
+    setConfirmState({
+      title: `Valider le write-up de ${wu.username} ?`,
+      description: `Cette action est irréversible : +${wu.writeup_points_possible} pts seront immédiatement ajoutés au score de ${wu.username} pour "${wu.challenge_title}".`,
+      confirmLabel: `Valider (+${wu.writeup_points_possible} pts)`,
+      destructive: false,
+      onConfirm: async () => {
+        await handleReviewWriteup(wu, 'approved');
+      },
+    });
   };
 
   const handleCreateAnnouncement = async (e: FormEvent) => {
@@ -411,6 +438,7 @@ export function AdminPage() {
       const replyText = (replyDrafts[msg.id] ?? msg.admin_reply ?? '').trim();
       await adminReplySupportMessage(msg.id, replyText, nextStatus);
       toast.success(nextStatus === 'resolved' ? 'Message marked as resolved.' : 'Reply sent to player!');
+      window.dispatchEvent(new Event('admin-pending-changed'));
       setSupportMessages(await fetchAdminSupportMessages());
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Unable to update message.');
@@ -434,6 +462,7 @@ export function AdminPage() {
       onConfirm: async () => {
         await adminDeleteSupportMessage(msg.id);
         toast.success('Message deleted.');
+        window.dispatchEvent(new Event('admin-pending-changed'));
         setSupportMessages(await fetchAdminSupportMessages());
       },
     });
@@ -931,7 +960,7 @@ export function AdminPage() {
                           type="button"
                           className="btn btn-primary small"
                           disabled={reviewingId === wu.id}
-                          onClick={() => handleReviewWriteup(wu, 'approved')}
+                          onClick={() => confirmValidateWriteup(wu)}
                         >
                           {reviewingId === wu.id ? (
                             <span className="spinner" />
@@ -1603,6 +1632,8 @@ export function AdminPage() {
         open={Boolean(confirmState)}
         title={confirmState?.title ?? ''}
         description={confirmState?.description ?? ''}
+        confirmLabel={confirmState?.confirmLabel}
+        destructive={confirmState?.destructive ?? true}
         loading={confirmLoading}
         onCancel={() => setConfirmState(null)}
         onConfirm={async () => {

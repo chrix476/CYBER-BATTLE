@@ -167,7 +167,7 @@ export async function fetchChallengeById(
   if (error) throw error;
   if (!data) return null;
 
-  const [{ data: solveCounts }, userSolveRes] = await Promise.all([
+  const [{ data: solveCounts }, userSolveRes, hintsRpcRes] = await Promise.all([
     supabase.rpc('get_challenge_solve_counts'),
     userId
       ? supabase
@@ -177,6 +177,7 @@ export async function fetchChallengeById(
           .eq('challenge_id', id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
+    supabase.rpc('get_challenge_hints', { p_challenge_id: id }),
   ]);
 
   const countRow = ((solveCounts ?? []) as Array<{ challenge_id: string; solves_count: number }>).find(
@@ -184,11 +185,50 @@ export async function fetchChallengeById(
   );
 
   const challenge = data as Challenge;
+  const resolvedHints =
+    !hintsRpcRes.error && Array.isArray(hintsRpcRes.data)
+      ? (hintsRpcRes.data as Challenge['hints'])
+      : [...(challenge.hints ?? [])]
+          .sort((a, b) => a.sort_order - b.sort_order)
+          .map((h) => ({ ...h, is_unlocked: h.point_cost === 0 }));
+
   return {
     ...challenge,
-    hints: [...(challenge.hints ?? [])].sort((a, b) => a.sort_order - b.sort_order),
+    hints: resolvedHints,
     solves_count: countRow ? Number(countRow.solves_count) : 0,
     is_solved: Boolean(userSolveRes.data),
+  };
+}
+
+export async function unlockHint(hintId: string): Promise<{
+  ok: boolean;
+  already_unlocked: boolean;
+  cost: number;
+  content: string;
+}> {
+  const { data, error } = await supabase.rpc('unlock_hint', { p_hint_id: hintId });
+  if (error) throw error;
+  return data as { ok: boolean; already_unlocked: boolean; cost: number; content: string };
+}
+
+export async function fetchAdminPendingCounts(): Promise<{
+  pendingWriteups: number;
+  openMessages: number;
+}> {
+  if (!isSupabaseConfigured) return { pendingWriteups: 0, openMessages: 0 };
+  const [wuRes, msgRes] = await Promise.all([
+    supabase
+      .from('challenge_writeups')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'pending'),
+    supabase
+      .from('support_messages')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'open'),
+  ]);
+  return {
+    pendingWriteups: wuRes.count ?? 0,
+    openMessages: msgRes.count ?? 0,
   };
 }
 
@@ -280,41 +320,65 @@ export async function fetchScoreTimeline(
     );
   }
 
-  // Seamless fallback: build timeline directly from public solves + leaderboard usernames
-  let query = supabase
+  // Seamless fallback: build timeline directly from solves + approved write-ups (if readable)
+  let solvesQuery = supabase
     .from('solves')
     .select('user_id, points_awarded, solved_at')
     .in('user_id', topIds)
     .order('solved_at', { ascending: true });
 
+  let wuQuery = supabase
+    .from('challenge_writeups')
+    .select('user_id, points_awarded, reviewed_at, updated_at')
+    .eq('status', 'approved')
+    .in('user_id', topIds);
+
   if (competitionId) {
-    query = query.eq('competition_id', competitionId);
+    solvesQuery = solvesQuery.eq('competition_id', competitionId);
+    wuQuery = wuQuery.eq('competition_id', competitionId);
   }
 
-  const { data, error } = await query;
-  if (error || !data) return [];
+  const [{ data: solvesData, error }, { data: wuData }] = await Promise.all([solvesQuery, wuQuery]);
+  if (error || !solvesData) return [];
+
+  const events: Array<{ user_id: string; pts: number; at: string }> = [];
+  for (const row of solvesData as Array<{ user_id: string; points_awarded: number; solved_at: string }>) {
+    events.push({ user_id: row.user_id, pts: Number(row.points_awarded), at: row.solved_at });
+  }
+  for (const row of (wuData ?? []) as Array<{
+    user_id: string;
+    points_awarded: number;
+    reviewed_at: string | null;
+    updated_at: string;
+  }>) {
+    const pts = Number(row.points_awarded);
+    if (pts > 0) {
+      events.push({ user_id: row.user_id, pts, at: row.reviewed_at ?? row.updated_at });
+    }
+  }
+  events.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
 
   const nameMap = new Map(topPlayers.map((p) => [p.user_id, p.username]));
   const runningMap = new Map<string, number>();
   const seriesMap = new Map<string, ScoreTimelineSeries>();
 
-  for (const row of data as Array<{ user_id: string; points_awarded: number; solved_at: string }>) {
-    const nextTotal = (runningMap.get(row.user_id) ?? 0) + Number(row.points_awarded);
-    runningMap.set(row.user_id, nextTotal);
+  for (const ev of events) {
+    const nextTotal = (runningMap.get(ev.user_id) ?? 0) + ev.pts;
+    runningMap.set(ev.user_id, nextTotal);
 
-    let s = seriesMap.get(row.user_id);
+    let s = seriesMap.get(ev.user_id);
     if (!s) {
       s = {
-        user_id: row.user_id,
-        username: nameMap.get(row.user_id) ?? 'Operator',
+        user_id: ev.user_id,
+        username: nameMap.get(ev.user_id) ?? 'Operator',
         points: [],
         final_points: 0,
       };
-      seriesMap.set(row.user_id, s);
+      seriesMap.set(ev.user_id, s);
     }
     s.points.push({
-      time: row.solved_at,
-      timestamp: new Date(row.solved_at).getTime(),
+      time: ev.at,
+      timestamp: new Date(ev.at).getTime(),
       points: nextTotal,
     });
     s.final_points = nextTotal;

@@ -5,10 +5,12 @@ import remarkGfm from 'remark-gfm';
 import rehypeSanitize from 'rehype-sanitize';
 import {
   ArrowLeft,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   FileArchive,
@@ -18,6 +20,7 @@ import {
   Lock,
   MessageSquare,
   Terminal,
+  Unlock,
   User as UserIcon,
   XCircle,
 } from 'lucide-react';
@@ -28,6 +31,7 @@ import {
   getChallengeFileDownloadUrl,
   submitFlag,
   submitWriteup,
+  unlockHint,
 } from '@/lib/api';
 import {
   difficultyBadgeClass,
@@ -38,7 +42,8 @@ import {
   validateNotionUrl,
 } from '@/lib/validators';
 import { useAuth } from '@/contexts/AuthContext';
-import type { Challenge, ChallengeFile, ChallengeWriteup, FlagSubmitResult } from '@/types/database';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import type { Challenge, ChallengeFile, ChallengeHint, ChallengeWriteup, FlagSubmitResult } from '@/types/database';
 
 export function ChallengeDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -52,6 +57,9 @@ export function ChallengeDetailPage() {
   const [submitResult, setSubmitResult] = useState<FlagSubmitResult | null>(null);
   const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [hintToUnlock, setHintToUnlock] = useState<ChallengeHint | null>(null);
+  const [unlockingHint, setUnlockingHint] = useState(false);
 
   // Write-up submission state
   const [writeup, setWriteup] = useState<ChallengeWriteup | null>(null);
@@ -153,6 +161,44 @@ export function ChallengeDetailPage() {
       toast.error(err instanceof Error ? err.message : 'Unable to submit write-up.');
     } finally {
       setSubmittingWriteup(false);
+    }
+  };
+
+  const handleCopy = async (key: string, text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      toast.success(`${label} copied!`);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+    } catch {
+      toast.error('Unable to copy to clipboard.');
+    }
+  };
+
+  const handleConfirmUnlockHint = async () => {
+    if (!hintToUnlock) return;
+    setUnlockingHint(true);
+    try {
+      const res = await unlockHint(hintToUnlock.id);
+      setChallenge((prev) =>
+        prev
+          ? {
+              ...prev,
+              hints: prev.hints?.map((h) =>
+                h.id === hintToUnlock.id ? { ...h, content: res.content, is_unlocked: true } : h
+              ),
+            }
+          : prev
+      );
+      setOpenHints((prev) => ({ ...prev, [hintToUnlock.id]: true }));
+      toast.success(
+        res.already_unlocked ? 'Hint opened.' : `Hint unlocked! -${res.cost} pts deducted.`
+      );
+      setHintToUnlock(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to unlock hint.');
+    } finally {
+      setUnlockingHint(false);
     }
   };
 
@@ -269,8 +315,25 @@ export function ChallengeDetailPage() {
 
           {challenge.connection_info && (
             <div className="panel">
-              <div className="eyebrow" style={{ marginBottom: 10 }}>
-                <Terminal size={13} /> CONNECTION INFO
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 10,
+                }}
+              >
+                <div className="eyebrow">
+                  <Terminal size={13} /> CONNECTION INFO
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline small"
+                  onClick={() => handleCopy('conn', challenge.connection_info, 'Connection info')}
+                >
+                  {copiedKey === 'conn' ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedKey === 'conn' ? 'Copied' : 'Copy'}
+                </button>
               </div>
               <pre
                 className="mono"
@@ -302,9 +365,32 @@ export function ChallengeDetailPage() {
                       <div className="mono" style={{ fontSize: 13, fontWeight: 500 }}>
                         {file.file_name}
                       </div>
-                      <div className="text-muted mono" style={{ fontSize: 10, marginTop: 3 }}>
-                        {formatBytes(file.size_bytes)}
-                        {file.sha256 ? ` · SHA256: ${file.sha256.slice(0, 14)}…` : ''}
+                      <div
+                        className="text-muted mono"
+                        style={{ fontSize: 10, marginTop: 3, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+                      >
+                        <span>{formatBytes(file.size_bytes)}</span>
+                        {file.sha256 && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(`sha-${file.id}`, file.sha256, 'SHA-256')}
+                            className="mono text-muted"
+                            style={{
+                              background: 'transparent',
+                              border: 0,
+                              padding: 0,
+                              fontSize: 10,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              cursor: 'pointer',
+                            }}
+                            title="Copy full SHA-256 checksum"
+                          >
+                            <span>· SHA256: {file.sha256.slice(0, 14)}…</span>
+                            {copiedKey === `sha-${file.id}` ? <Check size={11} className="text-success" /> : <Copy size={11} />}
+                          </button>
+                        )}
                       </div>
                     </div>
                     <button
@@ -333,7 +419,8 @@ export function ChallengeDetailPage() {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {challenge.hints.map((hint, idx) => {
-                  const isOpen = Boolean(openHints[hint.id]);
+                  const isLockedPaid = hint.point_cost > 0 && !hint.is_unlocked;
+                  const isOpen = Boolean(openHints[hint.id]) && !isLockedPaid;
                   return (
                     <div
                       key={hint.id}
@@ -345,9 +432,17 @@ export function ChallengeDetailPage() {
                     >
                       <button
                         type="button"
-                        onClick={() =>
-                          setOpenHints((prev) => ({ ...prev, [hint.id]: !prev[hint.id] }))
-                        }
+                        onClick={() => {
+                          if (isLockedPaid) {
+                            if (!user) {
+                              toast.error('Log in to unlock paid hints.');
+                              return;
+                            }
+                            setHintToUnlock(hint);
+                            return;
+                          }
+                          setOpenHints((prev) => ({ ...prev, [hint.id]: !prev[hint.id] }));
+                        }}
                         style={{
                           width: '100%',
                           display: 'flex',
@@ -360,17 +455,31 @@ export function ChallengeDetailPage() {
                           fontSize: 13,
                         }}
                       >
-                        <span>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           {hint.title || `Hint ${idx + 1}`}
-                          {hint.point_cost > 0 && (
-                            <span className="badge badge-muted" style={{ marginLeft: 8 }}>
-                              {hint.point_cost} pts cost
-                            </span>
+                          {hint.point_cost > 0 ? (
+                            hint.is_unlocked ? (
+                              <span className="badge badge-easy">
+                                <Unlock size={10} /> UNLOCKED ({hint.point_cost} pts)
+                              </span>
+                            ) : (
+                              <span className="badge badge-medium">
+                                <Lock size={10} /> Unlock (-{hint.point_cost} pts)
+                              </span>
+                            )
+                          ) : (
+                            <span className="badge badge-muted">FREE</span>
                           )}
                         </span>
-                        {isOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                        {isLockedPaid ? (
+                          <Lock size={14} className="text-muted" />
+                        ) : isOpen ? (
+                          <ChevronUp size={15} />
+                        ) : (
+                          <ChevronDown size={15} />
+                        )}
                       </button>
-                      {isOpen && (
+                      {isOpen && hint.content && (
                         <div
                           className="markdown"
                           style={{
@@ -699,6 +808,17 @@ export function ChallengeDetailPage() {
           })()}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(hintToUnlock)}
+        title={`Unlock "${hintToUnlock?.title || 'Hint'}"?`}
+        description={`Unlocking this hint will permanently deduct ${hintToUnlock?.point_cost ?? 0} pts from your total score.`}
+        confirmLabel={`Unlock (-${hintToUnlock?.point_cost ?? 0} pts)`}
+        destructive={false}
+        loading={unlockingHint}
+        onCancel={() => setHintToUnlock(null)}
+        onConfirm={handleConfirmUnlockHint}
+      />
     </main>
   );
 }
