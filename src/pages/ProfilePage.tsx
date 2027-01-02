@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { KeyRound, Shield, Upload } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Shield, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import {
+  adminSetOwnLeaderboardVisibility,
   fetchLeaderboard,
   fetchUserSolves,
   fetchUserWriteups,
@@ -24,6 +25,7 @@ export function ProfilePage() {
   const [rank, setRank] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
 
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
@@ -167,6 +169,27 @@ export function ProfilePage() {
       toast.error(msg);
     } finally {
       setChangingPassword(false);
+    }
+  };
+
+  const handleToggleLeaderboardVisibility = async () => {
+    if (!user || !isAdmin) return;
+    const next = !Boolean(profile?.show_on_leaderboard);
+    setTogglingVisibility(true);
+    try {
+      await adminSetOwnLeaderboardVisibility(next);
+      await refreshProfile();
+      const board = await fetchLeaderboard().catch(() => []);
+      setRank(board.find((b) => b.user_id === user.id)?.rank ?? null);
+      toast.success(
+        next
+          ? 'You are now visible on the leaderboard and Players list (as a regular player).'
+          : 'You are now hidden from the leaderboard and Players list.'
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to update visibility.');
+    } finally {
+      setTogglingVisibility(false);
     }
   };
 
@@ -348,9 +371,29 @@ export function ProfilePage() {
                 Find your ranking →
               </Link>
               {isAdmin && (
-                <Link to="/admin" className="btn btn-secondary small">
-                  <Shield size={14} /> Open administrator dashboard
-                </Link>
+                <>
+                  <button
+                    type="button"
+                    className={`btn small ${profile?.show_on_leaderboard ? 'btn-primary' : 'btn-outline'}`}
+                    disabled={togglingVisibility}
+                    onClick={handleToggleLeaderboardVisibility}
+                    title="Players never see that you are an administrator"
+                  >
+                    {togglingVisibility ? (
+                      <span className="spinner" />
+                    ) : profile?.show_on_leaderboard ? (
+                      <Eye size={14} />
+                    ) : (
+                      <EyeOff size={14} />
+                    )}
+                    {profile?.show_on_leaderboard
+                      ? 'Visible on Leaderboard (ON)'
+                      : 'Hidden from Leaderboard (OFF)'}
+                  </button>
+                  <Link to="/admin" className="btn btn-secondary small">
+                    <Shield size={14} /> Open administrator dashboard
+                  </Link>
+                </>
               )}
             </div>
           </div>

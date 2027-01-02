@@ -574,6 +574,14 @@ export async function adminSetUserRole(userId: string, role: AppRole): Promise<v
   if (insError) throw insError;
 }
 
+export async function adminSetOwnLeaderboardVisibility(show: boolean): Promise<boolean> {
+  const { data, error } = await supabase.rpc('admin_set_own_leaderboard_visibility', {
+    p_show: show,
+  });
+  if (error) throw error;
+  return Boolean((data as { show_on_leaderboard?: boolean } | null)?.show_on_leaderboard);
+}
+
 export async function adminUploadChallengeFile(
   challengeId: string,
   file: File,

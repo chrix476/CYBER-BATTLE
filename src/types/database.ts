@@ -10,6 +10,7 @@ export interface Profile {
   email: string | null;
   avatar_url: string;
   biography: string;
+  show_on_leaderboard?: boolean;
   created_at: string;
   updated_at: string;
 }

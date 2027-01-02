@@ -34,6 +34,7 @@ import {
   adminDeleteSupportMessage,
   adminReplySupportMessage,
   adminReviewWriteup,
+  adminSetOwnLeaderboardVisibility,
   adminSetUserRole,
   adminTogglePinAnnouncement,
   fetchAdminFlagStatus,
@@ -89,7 +90,8 @@ type Tab =
   | 'submissions';
 
 export function AdminPage() {
-  const { user } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
+  const [togglingVisibility, setTogglingVisibility] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
   const [loading, setLoading] = useState(true);
 
@@ -1207,7 +1209,57 @@ export function AdminPage() {
 
           {/* TAB 5: PLAYERS */}
           {tab === 'players' && (
-            <div className="panel table-wrap" style={{ padding: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div
+                className="panel"
+                style={{
+                  padding: '14px 20px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <strong style={{ fontSize: 13.5 }}>Your public visibility (admin)</strong>
+                  <div className="text-muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    Choose whether your account appears on the leaderboard and Players list. Players never see your admin role.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`btn small ${profile?.show_on_leaderboard ? 'btn-primary' : 'btn-outline'}`}
+                  disabled={togglingVisibility}
+                  onClick={async () => {
+                    const next = !Boolean(profile?.show_on_leaderboard);
+                    setTogglingVisibility(true);
+                    try {
+                      await adminSetOwnLeaderboardVisibility(next);
+                      await refreshProfile();
+                      toast.success(
+                        next
+                          ? 'Visible on leaderboard & Players list (as a regular player).'
+                          : 'Hidden from leaderboard & Players list.'
+                      );
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : 'Unable to update visibility.');
+                    } finally {
+                      setTogglingVisibility(false);
+                    }
+                  }}
+                >
+                  {togglingVisibility ? (
+                    <span className="spinner" />
+                  ) : profile?.show_on_leaderboard ? (
+                    <Eye size={14} />
+                  ) : (
+                    <EyeOff size={14} />
+                  )}
+                  {profile?.show_on_leaderboard ? 'Visible (ON)' : 'Hidden (OFF)'}
+                </button>
+              </div>
+              <div className="panel table-wrap" style={{ padding: 0 }}>
               <table className="table">
                 <thead>
                   <tr>
@@ -1254,6 +1306,7 @@ export function AdminPage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 

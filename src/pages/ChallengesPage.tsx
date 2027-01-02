@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Search, User as UserIcon } from 'lucide-react';
 import { fetchCategories, fetchChallenges, fetchPublicStats } from '@/lib/api';
@@ -9,24 +9,58 @@ import { useAuth } from '@/contexts/AuthContext';
 import type { Category, Challenge, PublicStats } from '@/types/database';
 
 const PAGE_SIZE = 12;
+const CHALLENGES_STATE_KEY = 'ucao_challenges_view_state';
+
+type StatusFilter = 'all' | 'unsolved' | 'solved' | 'solved_no_writeup' | 'writeup_submitted';
+type SortBy = 'points_asc' | 'points_desc' | 'title';
+
+interface SavedChallengesState {
+  search: string;
+  categoryFilter: string;
+  difficultyFilter: string;
+  statusFilter: StatusFilter;
+  sortBy: SortBy;
+  page: number;
+  scrollY: number;
+  lastChallengeId: string | null;
+}
+
+function readSavedState(): SavedChallengesState | null {
+  try {
+    const raw = sessionStorage.getItem(CHALLENGES_STATE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as SavedChallengesState;
+  } catch {
+    return null;
+  }
+}
 
 export function ChallengesPage() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const initialSaved = useRef<SavedChallengesState | null>(readSavedState());
+  const urlCategory = searchParams.get('category');
+
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [stats, setStats] = useState<PublicStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState(searchParams.get('category') ?? 'all');
-  const [difficultyFilter, setDifficultyFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<
-    'all' | 'unsolved' | 'solved' | 'solved_no_writeup' | 'writeup_submitted'
-  >('all');
-  const [sortBy, setSortBy] = useState<'points_asc' | 'points_desc' | 'title'>('points_asc');
-  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState(initialSaved.current?.search ?? '');
+  const [categoryFilter, setCategoryFilter] = useState(
+    urlCategory ?? initialSaved.current?.categoryFilter ?? 'all'
+  );
+  const [difficultyFilter, setDifficultyFilter] = useState(
+    initialSaved.current?.difficultyFilter ?? 'all'
+  );
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(
+    initialSaved.current?.statusFilter ?? 'all'
+  );
+  const [sortBy, setSortBy] = useState<SortBy>(initialSaved.current?.sortBy ?? 'points_asc');
+  const [page, setPage] = useState(initialSaved.current?.page ?? 1);
+  const didRestoreScroll = useRef(false);
+  const didMountFilters = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -75,12 +109,84 @@ export function ChallengesPage() {
       });
   }, [challenges, search, categoryFilter, difficultyFilter, statusFilter, sortBy]);
 
+  // Reset to page 1 only when user actually changes a filter (not on initial restore)
   useEffect(() => {
+    if (!didMountFilters.current) {
+      didMountFilters.current = true;
+      return;
+    }
     setPage(1);
   }, [search, categoryFilter, difficultyFilter, statusFilter, sortBy]);
 
+  // Persist current filters & page so returning from a challenge restores everything
+  useEffect(() => {
+    try {
+      const existing = readSavedState();
+      const next: SavedChallengesState = {
+        search,
+        categoryFilter,
+        difficultyFilter,
+        statusFilter,
+        sortBy,
+        page,
+        scrollY: existing?.scrollY ?? 0,
+        lastChallengeId: existing?.lastChallengeId ?? null,
+      };
+      sessionStorage.setItem(CHALLENGES_STATE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, [search, categoryFilter, difficultyFilter, statusFilter, sortBy, page]);
+
+  // Scroll back directly to the challenge card the player came from
+  useEffect(() => {
+    if (loading || didRestoreScroll.current || challenges.length === 0) return;
+    const saved = initialSaved.current;
+    didRestoreScroll.current = true;
+    if (!saved || (!saved.lastChallengeId && !saved.scrollY)) return;
+
+    requestAnimationFrame(() => {
+      const el = saved.lastChallengeId
+        ? document.getElementById(`challenge-card-${saved.lastChallengeId}`)
+        : null;
+      if (el) {
+        el.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
+      } else if (saved.scrollY > 0) {
+        window.scrollTo({ top: saved.scrollY, behavior: 'instant' as ScrollBehavior });
+      }
+      // Clear only the scroll target so subsequent visits behave cleanly
+      try {
+        sessionStorage.setItem(
+          CHALLENGES_STATE_KEY,
+          JSON.stringify({ ...saved, scrollY: 0, lastChallengeId: null })
+        );
+      } catch {
+        // ignore
+      }
+    });
+  }, [loading, challenges.length]);
+
+  const handleOpenChallenge = (challengeId: string) => {
+    try {
+      const state: SavedChallengesState = {
+        search,
+        categoryFilter,
+        difficultyFilter,
+        statusFilter,
+        sortBy,
+        page,
+        scrollY: window.scrollY,
+        lastChallengeId: challengeId,
+      };
+      sessionStorage.setItem(CHALLENGES_STATE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore
+    }
+  };
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const currentPage = Math.min(page, totalPages);
+  const paginated = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
   const solvedCount = challenges.filter((c) => c.is_solved).length;
   const writeupSubmittedCount = challenges.filter((c) => Boolean(c.writeup_status)).length;
   const solvedNoWriteupCount = challenges.filter((c) => c.is_solved && !c.writeup_status).length;
@@ -244,7 +350,9 @@ export function ChallengesPage() {
               return (
               <Link
                 key={ch.id}
+                id={`challenge-card-${ch.id}`}
                 to={`/challenge/${ch.id}`}
+                onClick={() => handleOpenChallenge(ch.id)}
                 className={`challenge-card ${ch.is_solved ? 'solved' : ''}`}
               >
                 <div
@@ -332,19 +440,19 @@ export function ChallengesPage() {
               <button
                 type="button"
                 className="btn btn-outline small"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
                 Previous
               </button>
               <span className="mono text-muted" style={{ alignSelf: 'center', fontSize: 12 }}>
-                Page {page} / {totalPages}
+                Page {currentPage} / {totalPages}
               </span>
               <button
                 type="button"
                 className="btn btn-outline small"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               >
                 Next
               </button>
