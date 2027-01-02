@@ -103,6 +103,7 @@ export interface Challenge {
   hints?: ChallengeHint[];
   solves_count?: number;
   is_solved?: boolean;
+  writeup_status?: WriteupStatus | null;
 }
 
 export interface SolveRecord {

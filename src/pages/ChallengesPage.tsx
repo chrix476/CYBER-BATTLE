@@ -21,7 +21,9 @@ export function ChallengesPage() {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState(searchParams.get('category') ?? 'all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'solved' | 'unsolved'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'unsolved' | 'solved' | 'solved_no_writeup' | 'writeup_submitted'
+  >('all');
   const [sortBy, setSortBy] = useState<'points_asc' | 'points_desc' | 'title'>('points_asc');
   const [page, setPage] = useState(1);
 
@@ -58,6 +60,10 @@ export function ChallengesPage() {
         if (difficultyFilter !== 'all' && ch.difficulty !== difficultyFilter) return false;
         if (statusFilter === 'solved' && !ch.is_solved) return false;
         if (statusFilter === 'unsolved' && ch.is_solved) return false;
+        if (statusFilter === 'solved_no_writeup' && (!ch.is_solved || ch.writeup_status)) {
+          return false;
+        }
+        if (statusFilter === 'writeup_submitted' && !ch.writeup_status) return false;
         return true;
       })
       .sort((a, b) => {
@@ -74,6 +80,8 @@ export function ChallengesPage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paginated = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const solvedCount = challenges.filter((c) => c.is_solved).length;
+  const writeupSubmittedCount = challenges.filter((c) => Boolean(c.writeup_status)).length;
+  const solvedNoWriteupCount = challenges.filter((c) => c.is_solved && !c.writeup_status).length;
 
   return (
     <main className="shell page-main">
@@ -86,9 +94,19 @@ export function ChallengesPage() {
           <div className="mono" style={{ display: 'flex', gap: 10 }}>
             <span className="badge">{challenges.length} Published</span>
             {user && (
-              <span className="badge badge-easy">
-                {solvedCount} / {challenges.length} Solved
-              </span>
+              <>
+                <span className="badge badge-easy">
+                  {solvedCount} / {challenges.length} Solved
+                </span>
+                <span className="badge badge-purple">
+                  {writeupSubmittedCount} Write-ups
+                </span>
+                {solvedNoWriteupCount > 0 && (
+                  <span className="badge badge-medium">
+                    {solvedNoWriteupCount} Missing WU
+                  </span>
+                )}
+              </>
             )}
           </div>
         )}
@@ -146,12 +164,23 @@ export function ChallengesPage() {
         <select
           className="filter-select"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'all' | 'solved' | 'unsolved')}
-          aria-label="Filter by solve status"
+          onChange={(e) =>
+            setStatusFilter(
+              e.target.value as
+                | 'all'
+                | 'unsolved'
+                | 'solved'
+                | 'solved_no_writeup'
+                | 'writeup_submitted'
+            )
+          }
+          aria-label="Filter by solve and write-up status"
         >
           <option value="all">All statuses</option>
           <option value="unsolved">Unsolved</option>
-          <option value="solved">Solved</option>
+          <option value="solved">Solved (flag)</option>
+          <option value="solved_no_writeup">Solved — Write-up missing</option>
+          <option value="writeup_submitted">Write-up submitted</option>
         </select>
 
         <select
@@ -238,6 +267,20 @@ export function ChallengesPage() {
 
                 <h3>{ch.title}</h3>
                 {ch.summary && <p>{ch.summary}</p>}
+
+                {user && ch.is_solved && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {ch.writeup_status === 'approved' ? (
+                      <span className="badge badge-easy">WU APPROVED</span>
+                    ) : ch.writeup_status === 'pending' ? (
+                      <span className="badge badge-purple">WU SUBMITTED · PENDING</span>
+                    ) : ch.writeup_status === 'rejected' ? (
+                      <span className="badge badge-insane">WU DECLINED</span>
+                    ) : (
+                      <span className="badge badge-medium">WRITE-UP MISSING</span>
+                    )}
+                  </div>
+                )}
 
                 <div
                   style={{

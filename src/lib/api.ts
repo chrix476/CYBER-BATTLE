@@ -25,6 +25,7 @@ import type {
   SubmissionRecord,
   SupportMessage,
   SupportStatus,
+  WriteupStatus,
 } from '@/types/database';
 
 const DEFAULT_PUBLIC_STATS: PublicStats = {
@@ -103,13 +104,19 @@ export async function fetchChallenges(options?: {
     query = query.eq('status', 'published');
   }
 
-  const [{ data: challengesData, error }, { data: solveCounts }, userSolvesRes] =
+  const [{ data: challengesData, error }, { data: solveCounts }, userSolvesRes, userWriteupsRes] =
     await Promise.all([
       query,
       supabase.rpc('get_challenge_solve_counts'),
       options?.userId
         ? supabase.from('solves').select('challenge_id').eq('user_id', options.userId)
         : Promise.resolve({ data: [] as Array<{ challenge_id: string }> }),
+      options?.userId
+        ? supabase
+            .from('challenge_writeups')
+            .select('challenge_id, status')
+            .eq('user_id', options.userId)
+        : Promise.resolve({ data: [] as Array<{ challenge_id: string; status: WriteupStatus }> }),
     ]);
 
   if (error) throw error;
@@ -120,11 +127,19 @@ export async function fetchChallenges(options?: {
   }
 
   const solvedSet = new Set((userSolvesRes.data ?? []).map((s) => s.challenge_id));
+  const writeupStatusMap = new Map<string, WriteupStatus>();
+  for (const row of (userWriteupsRes.data ?? []) as Array<{
+    challenge_id: string;
+    status: WriteupStatus;
+  }>) {
+    writeupStatusMap.set(row.challenge_id, row.status);
+  }
 
   return ((challengesData ?? []) as Challenge[]).map((ch) => ({
     ...ch,
     solves_count: countsMap.get(ch.id) ?? 0,
     is_solved: solvedSet.has(ch.id),
+    writeup_status: writeupStatusMap.get(ch.id) ?? null,
   }));
 }
 
